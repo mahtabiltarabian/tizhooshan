@@ -130,12 +130,12 @@ function pigeonGoal(q: PigeonholeQuestion, thing: string): string {
 }
 
 export function countingPrompt(q: CountingQuestion, paper = false): string {
-  const text = promptText(q, paper);
+  const text = promptText(q);
   // On paper the conditions follow the question; on screen they are a list under it.
   return paper ? `${text} ${countingRules(q).filter((r) => !text.includes(r)).join(" ")}` : text;
 }
 
-function promptText(q: CountingQuestion, paper: boolean): string {
+function promptText(q: CountingQuestion): string {
   switch (q.type) {
     case "tree": {
       if (q.variant === "either") return `برای رفتن به اردو، علی می‌تواند با یکی از ${fa(q.sizes[0])} اتوبوس برود یا با یکی از ${fa(q.sizes[1])} قطار. به چند راه می‌تواند برود؟`;
