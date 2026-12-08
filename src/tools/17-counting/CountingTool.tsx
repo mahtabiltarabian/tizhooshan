@@ -12,7 +12,7 @@ import { fa } from "@/tools/registry";
 import styles from "@/toolkit/ToolLayout.module.css";
 import tryStyles from "@/toolkit/TryPanel.module.css";
 import { COUNTING_ADAPTER } from "./adapter";
-import { CountingTryPanel } from "./CountingTryPanel";
+import { CountingTryPanel, Rules } from "./CountingTryPanel";
 import { COUNTING_GUIDE } from "./guide";
 import { AfterG, GridG, SetupG, ShowG, SlotsG, TOKEN_FILL } from "./Pictures";
 import { COUNTING_TYPE_LABEL, countingPrompt, initial, ltr, showSteps } from "./text";
@@ -358,17 +358,22 @@ export function CountingTool() {
 
         {mode === "explore" && area === "slots" && (
           <>
-            <div className={styles.chipsRow} role="radiogroup" aria-label="ترتیب">
+            <p className={own.todo}>
+              <b>چه کار باید بکنی؟ </b>
+              روی نفرها بزن تا یکی‌یکی در جاهای خالی بنشینند. هر بار همه جاها پر شوند، آن چیدمان ثبت می‌شود. همه چیدمان‌های مختلف را پیدا کن.
+            </p>
+            <div className={styles.chipsRow} role="radiogroup" aria-label="ترتیب مهم است؟">
               <button role="radio" aria-checked={ordered} onClick={() => resetSlots(n, k, true)}>
-                ردیف
+                ردیف: ترتیب مهم است
               </button>
               <button role="radio" aria-checked={!ordered} onClick={() => resetSlots(n, k, false)}>
-                سبد
+                سبد: ترتیب مهم نیست
               </button>
             </div>
-            <Stepper label={`${fa(n)} نفر`} onLess={() => resetSlots(n - 1, k)} onMore={() => resetSlots(n + 1, k)} lessOff={n <= 2} moreOff={n >= 5} />
+            <p className={styles.note}>{ordered ? `در ردیف، «${initial(PEOPLE[0])} ${initial(PEOPLE[1])}» با «${initial(PEOPLE[1])} ${initial(PEOPLE[0])}» فرق دارد.` : `در سبد، «${initial(PEOPLE[0])} ${initial(PEOPLE[1])}» همان «${initial(PEOPLE[1])} ${initial(PEOPLE[0])}» است و تکراری حساب می‌شود.`} هر نفر فقط یک بار می‌نشیند.</p>
+            <Stepper label={`تعداد نفر: ${fa(n)}`} onLess={() => resetSlots(n - 1, k)} onMore={() => resetSlots(n + 1, k)} lessOff={n <= 2} moreOff={n >= 5} />
             <div style={{ height: 6 }} />
-            <Stepper label={`${fa(k)} جا`} onLess={() => resetSlots(n, k - 1)} onMore={() => resetSlots(n, k + 1)} lessOff={k <= 1} moreOff={k >= n} />
+            <Stepper label={`تعداد جا: ${fa(k)}`} onLess={() => resetSlots(n, k - 1)} onMore={() => resetSlots(n, k + 1)} lessOff={k <= 1} moreOff={k >= n} />
             <h2 className={styles.progress}>همه راه‌ها را پیدا کن</h2>
             <p className={`${styles.status} ${distinct === total ? styles.good : styles.info}`} aria-live="polite">
               <span className={own.counter}>
@@ -416,9 +421,13 @@ export function CountingTool() {
 
         {mode === "explore" && area === "grid" && (
           <>
-            <Stepper label={`پهنا ${fa(ga)}`} onLess={() => resetGrid(ga - 1, gb)} onMore={() => resetGrid(ga + 1, gb)} lessOff={ga <= 1} moreOff={ga >= 4} />
+            <p className={own.todo}>
+              <b>چه کار باید بکنی؟ </b>
+              از «الف» (پایین چپ) به «ب» (بالا راست) برو، فقط به راست یا بالا: روی گره بعدی بزن یا دکمه‌های «→ راست» و «↑ بالا». همه مسیرهای مختلف را پیدا کن.
+            </p>
+            <Stepper label={`پهنا: ${fa(ga)} خانه`} onLess={() => resetGrid(ga - 1, gb)} onMore={() => resetGrid(ga + 1, gb)} lessOff={ga <= 1} moreOff={ga >= 4} />
             <div style={{ height: 6 }} />
-            <Stepper label={`بلندی ${fa(gb)}`} onLess={() => resetGrid(ga, gb - 1)} onMore={() => resetGrid(ga, gb + 1)} lessOff={gb <= 1} moreOff={gb >= 3} />
+            <Stepper label={`بلندی: ${fa(gb)} خانه`} onLess={() => resetGrid(ga, gb - 1)} onMore={() => resetGrid(ga, gb + 1)} lessOff={gb <= 1} moreOff={gb >= 3} />
             <div className={styles.row} style={{ marginTop: 10 }}>
               <button className={styles.clear} onClick={() => step(0)} disabled={atEnd || rightNow >= ga} aria-label="یک قدم به راست">
                 → راست
@@ -484,7 +493,12 @@ export function CountingTool() {
                 </button>
               ))}
             </div>
+            <p className={own.todo}>
+              <b>اینجا چه می‌بینی؟ </b>
+              یک مسئله و راه شمردنش، قدم به قدم. «▶» را بزن یا با «قدم بعد» جلو برو؛ هر قدم روی صفحه هم کشیده می‌شود.
+            </p>
             <p className={tryStyles.prompt}>{countingPrompt(shown)}</p>
+            <Rules q={shown} />
             <h2 className={styles.progress}>{shown.type === "grid" ? "عدد هر گره، قطر به قطر" : shown.type === "handshake" ? "دست‌دادن‌ها، نفر به نفر" : shown.type === "pigeonhole" ? "بدترین حالت" : shown.type === "probability" && shown.variant === "dice2" ? "جدول حالت‌ها، ردیف به ردیف" : "درخت حالت‌ها، شاخه به شاخه"}</h2>
             <ol className={own.steps}>
               {steps.map((s, i) => (

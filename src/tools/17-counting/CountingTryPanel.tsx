@@ -4,7 +4,7 @@ import { useState } from "react";
 import { answerKind, countingMistake, type Answer, type CountingQuestion, type CountingQuestionType, type Level } from "@/generators/counting";
 import { NumberPad } from "@/toolkit/NumberPad";
 import { fa } from "@/tools/registry";
-import { answerText, COUNTING_TYPE_LABEL, countingHow, countingPrompt, fracText, gcd } from "./text";
+import { answerText, COUNTING_TYPE_LABEL, countingHow, countingPrompt, countingRules, fracText, gcd } from "./text";
 import styles from "@/toolkit/TryPanel.module.css";
 import own from "./counting.module.css";
 
@@ -99,6 +99,20 @@ function hint(q: CountingQuestion): string {
   }
 }
 
+/** The conditions of the question, as a short list (does order matter, can things repeat …). */
+export function Rules({ q }: { q: CountingQuestion }) {
+  return (
+    <div className={own.rules}>
+      <p>قانون‌های این سؤال:</p>
+      <ul>
+        {countingRules(q).map((r) => (
+          <li key={r}>{r}</li>
+        ))}
+      </ul>
+    </div>
+  );
+}
+
 interface Props {
   question: CountingQuestion;
   type: CountingQuestionType;
@@ -143,6 +157,7 @@ export function CountingTryPanel(p: Props) {
       </div>
 
       <p className={styles.prompt}>{countingPrompt(q)}</p>
+      <Rules q={q} />
 
       {kind === "number" && <NumberPad value={num} onChange={setNum} disabled={done} />}
 
