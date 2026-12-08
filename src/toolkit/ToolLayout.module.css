@@ -156,7 +156,7 @@
   color: var(--accent);
 }
 
-button:disabled {
+.layout button:disabled {
   opacity: 0.45;
   cursor: not-allowed;
 }
@@ -670,7 +670,7 @@ button:disabled {
 }
 
 .choiceGrid button {
-  min-height: 40px;
+  min-height: var(--tap);
   padding: 2px 4px;
   border: none;
   border-radius: 9px;
