@@ -85,6 +85,7 @@ function firstStep(type: string, level: number, seed: number): string {
     case "fill":
       return scalesStep(q);
     case "coin":
+      if (q.variant === "after") return `گام اول: بعد از وزن‌کشی اول، سکه‌ی تقلبی در کدام گروه است: کفه‌ی چپ، کفه‌ی راست یا ${fa(q.n - 2 * q.k)} سکه‌ی بیرون ترازو؟`;
       return q.variant === "min"
         ? `گام اول: ${fa(q.n)} سکه را سه گروه تقریباً برابر کن. بدترین حالت این است که تقلبی در بزرگ‌ترین گروه باشد.`
         : `گام اول: با یک وزن‌کشی، تقلبی را از میان ۳ سکه پیدا می‌کنی. هر وزن‌کشی بیشتر، تعداد سکه‌ها را چند برابر می‌کند؟`;
@@ -99,6 +100,12 @@ function firstStep(type: string, level: number, seed: number): string {
           return `گام اول: سن ${q.younger} را یک تکه بگیر؛ سن ${q.older} ${fa(q.times)} تکه است. اختلاف ${fa(diff)} سال چند تکه است؟`;
         case "later":
           return `گام اول: سن ${q.younger} را یک تکه بگیر. ${fa(q.years)} سال بعد، به نوار هر دو نفر ${fa(q.years)} سال اضافه می‌شود.`;
+        case "sumLater":
+          return `گام اول: ${fa(q.years)} سال بعد هر دو نفر ${fa(q.years)} سال بزرگ‌تر شده‌اند؛ پس از جمع گفته‌شده، دو بار ${fa(q.years)} را کم کن تا جمع اکنون را پیدا کنی.`;
+        case "ago":
+          return `گام اول: سن ${q.younger} در ${fa(q.years)} سال پیش را یک تکه بگیر؛ آن موقع ${q.older} ${fa(q.laterTimes)} تکه بود. اکنون به هر دو ${fa(q.years)} سال اضافه کن.`;
+        case "twiceLater":
+          return `گام اول: اختلاف سن (${fa(diff)} سال) هیچ‌وقت عوض نمی‌شود. ${fa(q.years)} سال بعد، سن ${q.younger} یک تکه است؛ اختلاف چند تکه است؟`;
       }
       break;
     }
@@ -112,6 +119,8 @@ function firstStep(type: string, level: number, seed: number): string {
           return `گام اول: جمعِ ${fa(q.n)} نفرِ اول را پیدا کن (${fa(q.n)} ضرب در ${fa(q.a)}) و جمعِ بعد از آمدن تازه‌وارد را هم.`;
         case "leave":
           return `گام اول: جمعِ ${fa(q.n)} نفر را پیدا کن (${fa(q.n)} ضرب در ${fa(q.a)})، بعد سهم کسی را که رفت از آن کم کن.`;
+        case "replace":
+          return `گام اول: جمعِ ${fa(q.n)} نفر را قبل (${fa(q.n)} ضرب در ${fa(q.a)}) و بعد (${fa(q.n)} ضرب در ${fa(q.b)}) پیدا کن؛ تعداد عوض نشده.`;
         case "groups":
           return `گام اول: جمع هر گروه را جدا پیدا کن: گروه اول ${fa(q.n)} ضرب در ${fa(q.a)}، گروه دوم ${fa(q.x)} ضرب در ${fa(q.b)}.`;
       }
@@ -143,13 +152,14 @@ function answerLine(type: string, level: number, seed: number): string {
     case "fill":
       return `جواب: ${answerUnit(q)} در کفه‌ی خالی.`;
     case "coin":
-      return q.variant === "min" ? `جواب: ${fa(q.answer)} وزن‌کشی.` : `جواب: ${fa(q.answer)} سکه.`;
+      return q.variant === "max" ? `جواب: ${fa(q.answer)} سکه.` : `جواب: ${fa(q.answer)} وزن‌کشی${q.variant === "after" ? " دیگر" : ""}.`;
     case "age":
       return `جواب: ${q.askOlder ? q.older : q.younger} ${q.variant === "later" ? "اکنون " : ""}${fa(q.answer)} سال دارد.`;
     case "mean": {
       const c = MEAN_CONTEXTS[q.context];
       if (q.variant === "missing") return `جواب: ${q.names[q.miss]} ${fa(q.answer)} ${c.noun} ${c.didOne}.`;
       if (q.variant === "join") return `جواب: ${q.names[0]} ${fa(q.answer)} ${c.noun} ${c.didOne}.`;
+      if (q.variant === "replace") return `جواب: ${q.names[1]} ${fa(q.answer)} ${c.noun} ${c.didOne}.`;
       return `جواب: میانگین ${fa(q.answer)} ${c.noun} است.`;
     }
     case "exchange":
@@ -180,7 +190,7 @@ function solution(type: string, level: number, seed: number): string {
 
 export const BALANCE_ADAPTER: ToolAdapter = {
   ...BALANCE_PRACTICE,
-  version: "balance@1",
+  version: "balance@2",
   grade,
   hints: (type, level, seed) => [NUDGE[type as TryType], RULE[type as TryType], firstStep(type, level, seed)],
   solution,

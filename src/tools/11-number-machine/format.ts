@@ -2,14 +2,21 @@
 // read left to right (input on the left, output on the right), so every one
 // is wrapped in ltr() inside a Persian sentence.
 
-import { backRule, opValue, trace, type OpDef, type Op, type Rule, type Step } from "@/generators/number-machine";
+import { backRule, isSpecial, opValue, trace, type OpDef, type Op, type Rule, type Step } from "@/generators/number-machine";
 import { fa } from "@/tools/registry";
 
 /** Keeps an equation left to right inside a Persian sentence. */
 export const ltr = (s: string) => `⁦${s}⁩`;
 
-export const SYM: Record<Op, string> = { "+": "+", "-": "−", "×": "×", "÷": "÷" };
-export const OP_WORD: Record<Op, string> = { "+": "به‌علاوه", "-": "منهای", "×": "ضرب در", "÷": "تقسیم بر" };
+export const SYM: Record<Op, string> = { "+": "+", "-": "−", "×": "×", "÷": "÷", rev: "مقلوب", dsum: "جمع رقم‌ها", sq: "× خودش" };
+export const OP_WORD: Record<Op, string> = { "+": "به‌علاوه", "-": "منهای", "×": "ضرب در", "÷": "تقسیم بر", rev: "رقم‌ها را برعکس کن", dsum: "رقم‌ها را جمع کن", sq: "عدد را در خودش ضرب کن" };
+
+/** What a digit box or a square does, for the in-tool explanation. */
+export const SPECIAL_HOW: Record<"rev" | "dsum" | "sq", string> = {
+  rev: "«مقلوب» رقم‌ها را برعکس می‌نویسد: ۳۷ می‌شود ۷۳ و ۴۰ می‌شود ۴.",
+  dsum: "«جمع رقم‌ها» رقم‌های عدد را با هم جمع می‌کند: ۴۸ می‌شود ۴ + ۸ = ۱۲.",
+  sq: "«× خودش» عدد را در خودش ضرب می‌کند: ۶ می‌شود ۶ × ۶ = ۳۶.",
+};
 
 /** A number in Persian digits; fractions with "٫", negatives with "−". */
 export function numFa(v: number): string {
@@ -19,7 +26,7 @@ export function numFa(v: number): string {
   return r < 0 ? `−${s}` : s;
 }
 
-export const stepFa = (s: Step) => `${SYM[s.op]}${fa(s.n)}`;
+export const stepFa = (s: Step) => (isSpecial(s.op) ? SYM[s.op] : `${SYM[s.op]}${fa(s.n)}`);
 
 /** "+۳ → ×۲" */
 export const ruleFa = (rule: Rule) => rule.map(stepFa).join(" → ");
@@ -45,7 +52,10 @@ function term(coef: number, v: string, first: boolean) {
 export function opDefFa(d: OpDef): string {
   if (d.form === "sumTimes") return `(a + b) × ${fa(d.p)}`;
   if (d.form === "diffTimes") return `(a − b) × ${fa(d.p)}`;
-  let s = d.r ? "a × b" : "";
+  let s = "";
+  s += term(d.s ?? 0, "a × a", !s);
+  s += term(d.t ?? 0, "b × b", !s);
+  s += d.r ? `${s ? " + " : ""}a × b` : "";
   s += term(d.p, "a", !s);
   s += term(d.q, "b", !s);
   s += term(d.c, "", !s);
@@ -57,6 +67,8 @@ export const opFullFa = (d: OpDef) => `a ★ b = ${opDefFa(d)}`;
 /** Signed terms of the operator with a and b put in, each with its value. */
 function parts(d: OpDef, a: number, b: number) {
   const out: { sign: number; text: string; value: number }[] = [];
+  if (d.s) out.push({ sign: Math.sign(d.s), text: `${fa(a)} × ${fa(a)}`, value: Math.abs(d.s) * a * a });
+  if (d.t) out.push({ sign: Math.sign(d.t), text: `${fa(b)} × ${fa(b)}`, value: Math.abs(d.t) * b * b });
   if (d.r) out.push({ sign: 1, text: `${fa(a)} × ${fa(b)}`, value: a * b });
   const lin = (k: number, x: number) => {
     if (!k) return;

@@ -78,7 +78,10 @@ function bounds(q: NumberPuzzle): [number, number, number, number] {
     });
   if (q.type === "grid") [x0, y0, x1] = [x0 - 0.7, y0 - 0.45, x1 + 0.7];
   if (q.type === "shape") y1 += 0.5;
-  if (q.type === "matrix") x1 += 1.2;
+  if (q.type === "matrix") {
+    x1 += 1.2;
+    if (q.byCol || q.level === 3) y0 -= 0.45;
+  }
   return [round(x0), round(y0), round(x1), round(y1)];
 }
 
@@ -224,11 +227,19 @@ export function PuzzleFigure({ q, vals, editable, selected, onSelect, onDrop, on
           </g>
         ))}
 
-      {/* Number matrix: row names on the right, where each row starts. */}
+      {/* Number matrix: row names on the right, where each row starts; column names on top when the rule may run down the columns. */}
       {q.type === "matrix" &&
+        (!q.byCol || q.level === 3) &&
         [0, 1, 2].map((r) => (
           <text key={r} x={3.4} y={q.cells[3 * r].y} dy="0.35em" fontSize={0.28} fontWeight={700} textAnchor="middle" fill={SOFT}>
             {`سطر ${fa(r + 1)}`}
+          </text>
+        ))}
+      {q.type === "matrix" &&
+        (q.byCol || q.level === 3) &&
+        [0, 1, 2].map((c) => (
+          <text key={`c${c}`} x={q.cells[c].x} y={-0.72} dy="0.35em" fontSize={0.26} fontWeight={700} textAnchor="middle" fill={SOFT}>
+            {`ستون ${fa(c + 1)}`}
           </text>
         ))}
 

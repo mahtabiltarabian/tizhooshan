@@ -68,3 +68,24 @@ describe("number puzzles hand-picked examples", () => {
     expect(cellSlips(matrix).map(([, tag]) => tag)).toContain("reversed");
   });
 });
+
+describe("number puzzles: scenes of the newer kinds", () => {
+  const blankValue = (q: NumberPuzzle) => q.cells.filter((c) => !c.given).map((c) => c.value);
+  it("quote their own numbers", () => {
+    const rowMatrix = build("try=matrix&level=2&seed=1");
+    expect([rowMatrix.byCol ?? false, rowMatrix.rule, blankValue(rowMatrix)]).toEqual([false, 5, [7]]);
+    expect(cellSlips(rowMatrix).find(([, t]) => t === "reversed")?.[2]).toBe(8);
+    const colMatrix = build("try=matrix&level=2&seed=2");
+    expect([colMatrix.byCol, colMatrix.rule, blankValue(colMatrix)]).toEqual([true, 8, [6]]);
+    expect(colMatrix.cells.map((c) => c.value).slice(0, 7)).toEqual([35, 16, 36, 5, 4, 6, 7]);
+    const pyramid = build("try=pyramid&level=3&seed=6");
+    expect(pyramid.product).toBe(true);
+    expect(pyramid.cells.map((c) => (c.given ? c.value : -c.value))).toEqual([-84, 6, -14, 3, -2, 7]);
+    expect(cellSlips(pyramid)).toContainEqual([4, "mulDown", 18]);
+    const shape3 = build("try=shape&level=3&seed=3");
+    expect([shape3.rule, shape3.cells[3].value, blankValue(shape3), shape3.cells[11].value]).toEqual([8, 205, [9], 356]);
+    const shape2 = byFor(2);
+    expect([shape2.rule, shape2.cells[3].value, blankValue(shape2)]).toEqual([9, 30, [4]]);
+    expect(cellSlips(shape2)).toContainEqual([11, "oneExample", 144]);
+  });
+});

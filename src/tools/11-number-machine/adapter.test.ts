@@ -18,7 +18,7 @@ describe("number machine adapter", () => {
     expect(A.types).toEqual(NUMBER_MACHINE_PRACTICE.types);
     expect(A.levels).toEqual(NUMBER_MACHINE_PRACTICE.levels);
     expect(A.tags).toEqual(NUMBER_MACHINE_PRACTICE.tags);
-    expect(A.version).toBe("number-machine@1");
+    expect(A.version).toBe("number-machine@2");
     expect(Object.fromEntries(A.types.map((t) => [t.key, t.label]))).toEqual(TRY_TYPE_LABEL);
   });
 

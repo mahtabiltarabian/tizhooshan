@@ -33,6 +33,8 @@ export function meanPrompt(q: MeanQuestion): string {
       return `${c.where}، میانگین ${nounPl} ${fa(q.n)} نفر ${fa(q.a)} است. ${q.names[0]} هم به آن‌ها اضافه می‌شود و میانگین ${nounPl} این ${fa(q.n + 1)} نفر ${fa(q.b)} می‌شود. ${q.names[0]} چند ${c.noun} ${c.didOne}؟`;
     case "leave":
       return `${c.where}، میانگین ${nounPl} ${fa(q.n)} نفر ${fa(q.a)} است. ${q.names[0]} که ${fa(q.x)} ${c.noun} ${c.didOne}، از گروه می‌رود. میانگین ${nounPl} ${fa(q.n - 1)} نفرِ باقی‌مانده چند است؟`;
+    case "replace":
+      return `${c.where}، میانگین ${nounPl} ${fa(q.n)} نفر ${fa(q.a)} است. ${q.names[0]} که ${fa(q.x)} ${c.noun} ${c.didOne} از گروه می‌رود و ${q.names[1]} به جایش می‌آید. حالا میانگین ${nounPl} این ${fa(q.n)} نفر ${fa(q.b)} است. ${q.names[1]} چند ${c.noun} ${c.didOne}؟`;
     case "groups":
       return `${c.where}، گروه اول ${fa(q.n)} نفرند و میانگین ${nounPl}شان ${fa(q.a)} است. گروه دوم ${fa(q.x)} نفرند و میانگین ${nounPl}شان ${fa(q.b)} است. میانگین ${nounPl} همه‌ی ${fa(q.n + q.x)} نفر چند است؟`;
   }
@@ -56,6 +58,8 @@ export function meanHow(q: MeanQuestion): string {
       return `جمع قبل ${ltr(`${fa(q.n)} × ${fa(q.a)} = ${fa(q.n * q.a)}`)}، جمع بعد ${ltr(`${fa(q.n + 1)} × ${fa(q.b)} = ${fa((q.n + 1) * q.b)}`)}؛ تازه‌وارد ${ltr(`${fa((q.n + 1) * q.b)} − ${fa(q.n * q.a)} = ${fa(q.x)}`)}.`;
     case "leave":
       return `جمع ${ltr(`${fa(q.n)} × ${fa(q.a)} = ${fa(q.n * q.a)}`)}؛ بی ${q.names[0]}: ${ltr(`${fa(q.n * q.a)} − ${fa(q.x)} = ${fa(q.n * q.a - q.x)}`)}؛ تقسیم بر ${fa(q.n - 1)} نفر: ${ltr(`${fa(q.n * q.a - q.x)} ÷ ${fa(q.n - 1)} = ${fa(q.b)}`)}.`;
+    case "replace":
+      return `جمع قبل ${ltr(`${fa(q.n)} × ${fa(q.a)} = ${fa(q.n * q.a)}`)}؛ بی ${q.names[0]}: ${ltr(`${fa(q.n * q.a)} − ${fa(q.x)} = ${fa(q.n * q.a - q.x)}`)}؛ جمع بعد ${ltr(`${fa(q.n)} × ${fa(q.b)} = ${fa(q.n * q.b)}`)}؛ ${q.names[1]}: ${ltr(`${fa(q.n * q.b)} − ${fa(q.n * q.a - q.x)} = ${fa(q.answer)}`)}. ترفند: تعداد عوض نشد، پس فرق تازه‌وارد و رفته همان ${ltr(`${fa(q.n)} × ${fa(Math.abs(q.b - q.a))} = ${fa(q.n * Math.abs(q.b - q.a))}`)} است.`;
     case "groups": {
       const t1 = q.n * q.a;
       const t2 = q.x * q.b;
@@ -87,11 +91,15 @@ export function meanFeedback(q: MeanQuestion, v: number): { tone: Tone; text: st
     case "noMultiply":
       return near(`${fa(q.a)} میانگین است، نه جمع. اول جمع همه را بساز: ${ltr(`${fa(q.a)} × ${fa(n)}`)}، بعد بقیه را کم کن.`);
     case "noSubtract":
-      return near(`${fa(v)} جمع همه است؛ ${q.variant === "join" ? "جمع قبلیِ گروه" : "عددهای معلوم"} را از آن کم کن.`);
+      return near(`${fa(v)} جمع همه است؛ ${q.variant === "join" ? "جمع قبلیِ گروه" : q.variant === "replace" ? `جمعِ بقیه (بی ${q.names[0]})` : "عددهای معلوم"} را از آن کم کن.`);
     case "gaveAverage":
-      return near(`${q.variant === "join" ? q.names[0] : q.names[q.miss]} لازم نیست خودش برابر میانگین باشد؛ با جمع‌ها حساب کن.`);
+      return near(`${q.variant === "join" ? q.names[0] : q.variant === "replace" ? q.names[1] : q.names[q.miss]} لازم نیست خودش برابر میانگین باشد؛ با جمع‌ها حساب کن.`);
     case "onlyShare":
-      return near(`${fa(v)} فقط چیزی است که تازه‌وارد به بقیه می‌دهد تا هم‌تراز شوند؛ خودش هم باید ${fa(q.b)} داشته باشد.`);
+      return near(
+        q.variant === "replace"
+          ? `${fa(v)} فقط اندازه‌ی بیشتر یا کمتر شدن جمع است؛ ${q.names[1]} باید جای ${fa(q.x)}ِ ${q.names[0]} را هم پر کند.`
+          : `${fa(v)} فقط چیزی است که تازه‌وارد به بقیه می‌دهد تا هم‌تراز شوند؛ خودش هم باید ${fa(q.b)} داشته باشد.`,
+      );
     case "twoNumbers":
       return near(`انگار فقط دو عدد بود! میانگین ${fa(q.a)} مال ${fa(q.n)} نفر است؛ با جمع همه‌ی آن‌ها حساب کن.`);
     case "noTakeAway":
@@ -270,6 +278,52 @@ export function meanFrames(q: MeanQuestion): ColumnsFrame[] {
         {
           ...view(after, { line: q.b, lineLabel: `میانگین تازه ${fa(q.b)}`, caption: `(${fa(q.n * q.a)} − ${fa(q.x)}) ÷ ${fa(q.n - 1)} = ${fa(q.b)}` }),
           note: `میانگین ${fa(q.n - 1)} نفر باقی‌مانده ${fa(q.b)} است. با جمع‌ها: ${ltr(`(${fa(q.n * q.a)} − ${fa(q.x)}) ÷ ${fa(q.n - 1)} = ${fa(q.b)}`)}.`,
+        },
+      ];
+    }
+    case "replace": {
+      const [gone, came] = q.names;
+      const c0 = (q.n * q.a - q.x) / (q.n - 1);
+      const max = Math.max(q.a, q.b, q.x, q.answer, c0);
+      const labels = [...Array.from({ length: q.n - 1 }, (_, i) => fa(i + 1)), gone, came];
+      const view = (cols: Cols, o: { gone?: boolean; ask?: boolean; line?: number; lineLabel?: string; marked?: number[]; caption?: string } = {}): Omit<ColumnsFrame, "note"> => ({
+        kind: "columns",
+        cols: cols.map((b, i): ColView => ({ label: labels[i], blocks: b, gone: o.gone && i === q.n - 1, ask: o.ask && i === q.n })),
+        marked: o.marked,
+        line: o.line !== undefined ? { at: o.line, label: o.lineLabel ?? "" } : undefined,
+        max,
+        caption: o.caption,
+      });
+      const start = fresh([...heights, 0]);
+      // Un-level: the leaver's column becomes x; the others even out at c0.
+      const real = copy(start);
+      const marked: number[] = [];
+      const d = q.a - c0;
+      for (let i = 0; i < q.n - 1; i++) marked.push(...(d > 0 ? move(real, i, q.n - 1, d) : move(real, q.n - 1, i, -d)));
+      const swapped = copy(real);
+      swapped[q.n - 1] = [];
+      swapped[q.n] = Array.from({ length: q.answer }, (_, k) => 2000 + k);
+      const lv = levelFrames(
+        swapped.filter((_, i) => i !== q.n - 1),
+        q.b,
+        (cols, mk) => ({ ...view([...cols.slice(0, q.n - 1), [], cols[q.n - 1]], { gone: true, line: q.b, lineLabel: `میانگین تازه ${fa(q.b)}` }), marked: mk }),
+        () => `مکعب‌ها را بین ${fa(q.n)} نفرِ تازه پخش می‌کنیم: همه ${fa(q.b)} می‌شوند.`,
+        true,
+      );
+      return [
+        { ...view(start, { ask: true, line: q.a, lineLabel: `میانگین ${fa(q.a)}`, caption: `جمع = ${fa(q.n)} × ${fa(q.a)} = ${fa(q.n * q.a)}` }), note: `میانگین ${fa(q.n)} نفر ${fa(q.a)} است: روی هم ${fa(q.n * q.a)}.` },
+        {
+          ...view(real, { ask: true, line: q.a, lineLabel: `میانگین ${fa(q.a)}`, marked, caption: `بی ${gone}: ${fa(q.n * q.a)} − ${fa(q.x)} = ${fa(q.n * q.a - q.x)}` }),
+          note: `ستون ${gone} در واقع ${fa(q.x)} است. بقیه روی هم ${ltr(`${fa(q.n * q.a)} − ${fa(q.x)} = ${fa(q.n * q.a - q.x)}`)} دارند.`,
+        },
+        {
+          ...view(swapped, { gone: true, line: q.b, lineLabel: `میانگین تازه ${fa(q.b)}`, marked: swapped[q.n], caption: `${fa(q.n)} × ${fa(q.b)} − ${fa(q.n * q.a - q.x)} = ${fa(q.answer)}` }),
+          note: `${gone} می‌رود و ${came} می‌آید. جمع تازه ${ltr(`${fa(q.n)} × ${fa(q.b)} = ${fa(q.n * q.b)}`)} است؛ پس ${came}: ${ltr(`${fa(q.n * q.b)} − ${fa(q.n * q.a - q.x)} = ${fa(q.answer)}`)}.`,
+        },
+        ...lv.frames,
+        {
+          ...view([...lv.cols.slice(0, q.n - 1), [], lv.cols[q.n - 1]], { gone: true, line: q.b, lineLabel: `میانگین تازه ${fa(q.b)}` }),
+          note: `ترفند: تعداد عوض نشد، پس جمع ${fa(q.n * Math.abs(q.b - q.a))} ${q.b > q.a ? "بیشتر" : "کمتر"} شد؛ ${came} همان‌قدر از ${gone} ${q.b > q.a ? "بیشتر" : "کمتر"} دارد: ${ltr(`${fa(q.x)} ${q.b > q.a ? "+" : "−"} ${fa(q.n * Math.abs(q.b - q.a))} = ${fa(q.answer)}`)}.`,
         },
       ];
     }

@@ -25,7 +25,7 @@ function answer(q: NumberPuzzle) {
     <>
       <PuzzleSvg q={q} vals={q.cells.map((c) => c.value)} width={Math.round(WIDTH[q.type] * 0.7)} />
       {q.type === "shape" && <span style={{ fontWeight: 400 }}> · قانون: {SHAPE_RULES[q.rule!].words}</span>}
-      {q.type === "matrix" && <span style={{ fontWeight: 400 }}> · قانون: {MATRIX_RULES[q.rule!].words}</span>}
+      {q.type === "matrix" && <span style={{ fontWeight: 400 }}> · قانون: {MATRIX_RULES[q.rule!].words}{q.byCol ? " (در هر ستون، از بالا)" : " (در هر سطر، از راست)"}</span>}
       {q.targetHidden && <span style={{ fontWeight: 400 }}> · جمع هر خط: {fa(q.target!)}</span>}
       {q.anyFill && <span style={{ fontWeight: 400 }}> · یک جواب از چند جواب؛ هر چینش درست قبول است.</span>}
     </>

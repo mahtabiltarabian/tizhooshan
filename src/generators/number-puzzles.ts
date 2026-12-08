@@ -16,7 +16,13 @@
 //
 // The number matrix ("matrix") is a 3×3 table read right to left, row by
 // row: in every row the third number comes from the first two by one hidden
-// rule. Rows 1 and 2 give the rule away; one cell of row 3 is blank.
+// rule. Rows 1 and 2 give the rule away; one cell of row 3 is blank. From
+// level 2 the rule may run down the columns instead (each column read from
+// the top); at level 3 the child is not told which, and the generator makes
+// sure only one reading fits.
+//
+// From level 2 a pyramid may be a product pyramid: each brick is the product
+// of the two below it, so a lower brick is found by dividing.
 
 import { mulberry32, pick, randInt, shuffle, type Rng } from "./random";
 
@@ -63,6 +69,10 @@ export interface NumberPuzzle {
   anyFill: boolean;
   /** Number in shape: index into SHAPE_RULES; number matrix: index into MATRIX_RULES. */
   rule: number | null;
+  /** Pyramid: each brick is the product (not the sum) of the two below it. */
+  product?: boolean;
+  /** Number matrix: the rule runs down each column (read from the top), not along each row. */
+  byCol?: boolean;
 }
 
 // ---------------------------------------------------------------------------
@@ -249,9 +259,13 @@ export const SHAPE_RULES: ShapeRule[] = [
   { f: (t, l, r) => 2 * (t + l + r), expr: (t, l, r) => `۲ × (${t} + ${l} + ${r})`, words: "دو برابر جمع سه گوشه" },
   { f: (t, l, r) => t * (l + r), expr: (t, l, r) => `${t} × (${l} + ${r})`, words: "گوشه بالا ضرب در جمع دو گوشه پایین" },
   { f: (t, l, r) => t * l * r, expr: (t, l, r) => `${t} × ${l} × ${r}`, words: "ضرب سه گوشه" },
+  { f: (t, l, r) => t * t + l + r, expr: (t, l, r) => `${t} × ${t} + ${l} + ${r}`, words: "گوشه بالا ضرب در خودش، به‌علاوه دو گوشه پایین" },
+  { f: (t, l, r) => t * l * r - (t + l + r), expr: (t, l, r) => `${t} × ${l} × ${r} − (${t} + ${l} + ${r})`, words: "ضرب سه گوشه، منهای جمع سه گوشه" },
+  { f: (t, l, r) => (l * r) / t, expr: (t, l, r) => `${l} × ${r} ÷ ${t}`, words: "ضرب دو گوشه پایین، تقسیم بر گوشه بالا" },
 ];
 
-const RULE_POOL: Record<Level, number[]> = { 1: [0, 1], 2: [2, 3, 4], 3: [5, 6, 2, 3] };
+/** Level 1 only adds and takes away; × and ÷, squares and mixed rules come at levels 2 and 3. */
+const RULE_POOL: Record<Level, number[]> = { 1: [0, 1], 2: [2, 3, 4, 7, 9], 3: [5, 6, 8, 9, 7, 3] };
 
 /** Corners of shape k as [top, left, right]. */
 export const cornersOf = (vals: readonly (number | null)[], k: number) => [vals[4 * k], vals[4 * k + 1], vals[4 * k + 2]] as [number, number, number];
@@ -292,41 +306,62 @@ export const MATRIX_RULES: MatrixRule[] = [
   { f: (a, b) => 2 * a + b, expr: (a, b) => `۲ × ${a} + ${b}`, words: "دو برابر عدد اول، به‌علاوه عدد دوم" },
   { f: (a, b) => a * a - b, expr: (a, b) => `${a} × ${a} − ${b}`, words: "عدد اول ضرب در خودش، منهای عدد دوم" },
   { f: (a, b) => a * b - a - b, expr: (a, b) => `${a} × ${b} − ${a} − ${b}`, words: "ضرب دو عدد اول، منهای هر دو" },
+  { f: (a, b) => a / b, expr: (a, b) => `${a} ÷ ${b}`, words: "عدد اول تقسیم بر عدد دوم" },
+  { f: (a, b) => a * a + b * b, expr: (a, b) => `${a} × ${a} + ${b} × ${b}`, words: "هر کدام از دو عدد اول ضرب در خودش، بعد جمع" },
 ];
 
-const MATRIX_POOL: Record<Level, number[]> = { 1: [0, 1, 2], 2: [3, 4, 5], 3: [3, 4, 5, 6, 7] };
+/** Index of the division rule (its rows are built from the answer). */
+const DIVIDE_RULE = 8;
+const MATRIX_POOL: Record<Level, number[]> = { 1: [0, 1, 2], 2: [3, 4, 5, 8], 3: [3, 4, 5, 6, 7, 8, 9] };
+
+/** Cell of place p (0, 1, 2) in group k: row k read from the right, or column k (k = 0 on the right) read from the top. */
+export const matrixCell = (k: number, p: number, byCol = false) => (byCol ? 3 * p + k : 3 * k + p);
+
+/** Group k of the matrix (row k, or column k when `byCol`) as [first, second, third]. */
+export const matrixGroup = <T>(vals: readonly T[], k: number, byCol = false) => [0, 1, 2].map((p) => vals[matrixCell(k, p, byCol)]) as [T, T, T];
 
 /** Row r of the matrix as [first, second, third]. */
-export const rowOf = (vals: readonly (number | null)[], r: number) => [vals[3 * r], vals[3 * r + 1], vals[3 * r + 2]] as [number, number, number];
+export const rowOf = (vals: readonly (number | null)[], r: number) => matrixGroup(vals, r);
 
-/** Cells of group k: the k-th shape (number in shape) or row (number matrix). */
-export const groupCells = (q: NumberPuzzle, k: number) => (q.type === "matrix" ? [3 * k, 3 * k + 1, 3 * k + 2] : [4 * k, 4 * k + 1, 4 * k + 2, 4 * k + 3]);
+/** Cells of group k: the k-th shape (number in shape), or row or column (number matrix). */
+export const groupCells = (q: NumberPuzzle, k: number) => (q.type === "matrix" ? [0, 1, 2].map((p) => matrixCell(k, p, q.byCol)) : [4 * k, 4 * k + 1, 4 * k + 2, 4 * k + 3]);
 
-/** Rules that fit rows 0 and 1. */
-export function matrixRules(vals: readonly number[]): number[] {
+/** Rules that fit groups 0 and 1 (rows, or columns when `byCol`). */
+export function matrixRules(vals: readonly number[], byCol = false): number[] {
   return MATRIX_RULES.map((_, i) => i).filter((i) =>
     [0, 1].every((r) => {
-      const [a, b, c] = rowOf(vals, r);
+      const [a, b, c] = matrixGroup(vals, r, byCol);
       return MATRIX_RULES[i].f(a, b) === c;
     }),
   );
 }
 
-/** Values of a blank first or second number of row 2 that make rule `ri` give the third. */
-export function matrixCandidates(ri: number, vals: readonly number[], cell: number): number[] {
+/** Values of a blank first or second number of group 2 that make rule `ri` give the third. */
+export function matrixCandidates(ri: number, vals: readonly number[], cell: number, byCol = false): number[] {
   const out: number[] = [];
+  const place = [0, 1, 2].find((p) => matrixCell(2, p, byCol) === cell)!;
   for (let v = 1; v <= 999; v++) {
-    const row = [...rowOf(vals, 2)];
-    row[cell % 3] = v;
-    if (MATRIX_RULES[ri].f(row[0], row[1]) === row[2]) out.push(v);
+    const g = [...matrixGroup(vals, 2, byCol)];
+    g[place] = v;
+    if (MATRIX_RULES[ri].f(g[0], g[1]) === g[2]) out.push(v);
   }
   return out;
 }
 
-/** A rule that also fits the two full columns would give the table a second reading. */
-export function columnReading(vals: readonly number[], blank: number): boolean {
-  const cols = [0, 1, 2].filter((j) => j !== blank % 3);
-  return MATRIX_RULES.some((r) => cols.every((j) => r.f(vals[j], vals[3 + j]) === vals[6 + j]));
+/**
+ * A rule that also fits the two full groups of the other reading (the
+ * columns of a row matrix, the rows of a column matrix) would give the
+ * table a second reading.
+ */
+export function columnReading(vals: readonly number[], blank: number, byCol = false): boolean {
+  const other = !byCol;
+  const full = [0, 1, 2].filter((k) => !matrixGroup([0, 1, 2, 3, 4, 5, 6, 7, 8], k, other).includes(blank));
+  return MATRIX_RULES.some((r) =>
+    full.every((k) => {
+      const [a, b, c] = matrixGroup(vals, k, other);
+      return r.f(a, b) === c;
+    }),
+  );
 }
 
 // ---------------------------------------------------------------------------
@@ -365,8 +400,33 @@ function magicPuzzle(rng: Rng, q: NumberPuzzle): NumberPuzzle {
   return hide(rng, p, level === 1 ? 1 + randInt(rng, 2) : level === 2 ? 4 + randInt(rng, 2) : 7);
 }
 
+/**
+ * Product pyramid: three rows, each brick the product of the two below it.
+ * Level 2 has small bottoms and the top or a middle brick to find; level 3
+ * also hides bottom bricks, found by dividing.
+ */
+function productPyramid(rng: Rng, q: NumberPuzzle): NumberPuzzle {
+  const fig = pyramidFigure(3);
+  const hi = q.level === 2 ? 5 : 9;
+  for (;;) {
+    const vals: number[] = [];
+    for (let i = 0; i < 3; i++) vals[brickIndex(2, i)] = between(rng, 2, hi);
+    for (let r = 1; r >= 0; r--) for (let i = 0; i <= r; i++) vals[brickIndex(r, i)] = vals[brickIndex(r + 1, i)] * vals[brickIndex(r + 1, i + 1)];
+    // Level 2 keeps the top small; level 3 allows bigger products.
+    if (vals[0] > (q.level === 2 ? 300 : 600)) continue;
+    const p: NumberPuzzle = { ...q, ...fig, product: true, cells: fig.cells.map((c, i) => ({ ...c, value: vals[i] })) };
+    if (q.level === 2) return hide(rng, p, 2 + randInt(rng, 2));
+    // Level 3: at least one bottom brick is blank, so some step divides.
+    for (;;) {
+      const h = hide(rng, p, 3);
+      if ([3, 4, 5].some((i) => !h.cells[i].given)) return h;
+    }
+  }
+}
+
 function pyramidPuzzle(rng: Rng, q: NumberPuzzle): NumberPuzzle {
   const { level, big } = q;
+  if (level > 1 && rng() < (level === 2 ? 0.4 : 0.5)) return productPyramid(rng, q);
   const n = level === 1 ? 3 : 4;
   const fig = pyramidFigure(n);
   const [lo, hi] = big ? ([[10, 40], [5, 40], [5, 50]] as const)[level - 1] : ([[1, 9], [1, 12], [2, 15]] as const)[level - 1];
@@ -495,7 +555,7 @@ function shapePuzzle(rng: Rng, q: NumberPuzzle): NumberPuzzle {
       const [t, l, r] = [between(rng, lo, hi), between(rng, lo, hi), between(rng, lo, hi)];
       vals.push(t, l, r, SHAPE_RULES[rule].f(t, l, r));
     }
-    if (vals.some((v, i) => i % 4 === 3 && (v < 1 || v > 999))) continue;
+    if (vals.some((v, i) => i % 4 === 3 && (!Number.isInteger(v) || v < 1 || v > 999))) continue;
     // The two finished shapes must point to this rule and no other.
     const fits = fittingRules(vals);
     if (fits.length !== 1) continue;
@@ -510,22 +570,34 @@ function matrixPuzzle(rng: Rng, q: NumberPuzzle): NumberPuzzle {
   const [lo, hi] = big ? ([[10, 60], [4, 25], [3, 15]] as const)[level - 1] : ([[1, 20], [1, 9], [2, 9]] as const)[level - 1];
   // The rule is picked once, so rules that reject more rows come up as often as the rest.
   const rule = pick(rng, MATRIX_POOL[level]);
+  // From level 2 the rule may run down the columns.
+  const byCol = level > 1 && rng() < 0.35;
   for (;;) {
-    const vals: number[] = [];
+    // g[3k + p]: place p of group k (a row, or a column when byCol).
+    const g: number[] = [];
     for (let r = 0; r < 3; r++) {
+      if (rule === DIVIDE_RULE) {
+        // a ÷ b: built from the answer, so it always divides.
+        const [b, c] = [between(rng, Math.max(2, lo), hi), between(rng, 2, Math.min(hi, 12))];
+        g.push(b * c, b, c);
+        continue;
+      }
       const [a, b] = [between(rng, lo, hi), between(rng, lo, hi)];
-      vals.push(a, b, MATRIX_RULES[rule].f(a, b));
+      g.push(a, b, MATRIX_RULES[rule].f(a, b));
     }
-    // Two different numbers in each row, so the order of a row is never hidden.
-    if ([0, 1, 2].some((r) => vals[3 * r] === vals[3 * r + 1])) continue;
-    if (vals.some((v) => v < 1 || v > 999)) continue;
-    // Each row is different, and rows 1 and 2 point to this rule and no other.
-    if (new Set([0, 1, 2].map((r) => rowOf(vals, r).join())).size < 3) continue;
-    if (matrixRules(vals).length !== 1) continue;
-    const blank = level === 3 && rng() < 0.5 ? 6 + randInt(rng, 2) : 8;
-    if (blank !== 8 && matrixCandidates(rule, vals, blank).length !== 1) continue;
-    if (columnReading(vals, blank)) continue;
-    return { ...q, rule, cells: q.cells.map((c, i) => ({ ...c, value: vals[i], given: i !== blank })) };
+    // Two different numbers in each group, so the order of a group is never hidden.
+    if ([0, 1, 2].some((r) => g[3 * r] === g[3 * r + 1])) continue;
+    if (g.some((v) => !Number.isInteger(v) || v < 1 || v > 999)) continue;
+    // Each group is different, and groups 1 and 2 point to this rule and no other.
+    if (new Set([0, 1, 2].map((r) => rowOf(g, r).join())).size < 3) continue;
+    if (matrixRules(g).length !== 1) continue;
+    const vals = Array<number>(9).fill(0);
+    for (let k = 0; k < 3; k++) for (let p = 0; p < 3; p++) vals[matrixCell(k, p, byCol)] = g[3 * k + p];
+    const blank = matrixCell(2, level === 3 && rng() < 0.5 ? randInt(rng, 2) : 2, byCol);
+    if (blank !== 8 && matrixCandidates(rule, vals, blank, byCol).length !== 1) continue;
+    // Read the other way (columns of a row matrix, rows of a column matrix), no rule fits: one reading only.
+    if (columnReading(vals, blank, byCol)) continue;
+    return { ...q, rule, byCol, cells: q.cells.map((c, i) => ({ ...c, value: vals[i], given: i !== blank })) };
   }
 }
 
@@ -592,6 +664,11 @@ function canMake(pool: readonly number[], k: number, need: number): boolean {
 
 /** Value the one blank of a line must take. */
 function lineValue(q: NumberPuzzle, line: Line, vals: readonly (number | null)[], blank: number): number {
+  if (q.product) {
+    const last = line.cells[line.cells.length - 1];
+    const others = line.cells.filter((i) => i !== blank && i !== last).reduce((s, i) => s * vals[i]!, 1);
+    return blank === last ? others : vals[last]! / others;
+  }
   const others = line.cells.filter((i) => i !== blank).reduce((s, i) => s + vals[i]!, 0);
   if (!line.total) return q.target! - others;
   const last = line.cells[line.cells.length - 1];
@@ -640,8 +717,8 @@ function shapeSteps(q: NumberPuzzle): Step[] {
   const blank = blankCells(q)[0];
   if (q.type === "matrix")
     return [
-      { kind: "check", shape: 0, value: q.cells[2].value },
-      { kind: "check", shape: 1, value: q.cells[5].value },
+      { kind: "check", shape: 0, value: q.cells[matrixCell(0, 2, q.byCol)].value },
+      { kind: "check", shape: 1, value: q.cells[matrixCell(1, 2, q.byCol)].value },
       { kind: "apply", cell: blank, value: q.cells[blank].value },
     ];
   return [
@@ -710,16 +787,16 @@ export function valuesAfter(q: NumberPuzzle, steps: readonly Step[], k: number):
 // ---------------------------------------------------------------------------
 // Checking an answer
 
-/** Sum of a line, or null while it has a blank. */
-export function lineSum(line: Line, vals: readonly (number | null)[]): number | null {
+/** Sum of a line (product, in a product pyramid), or null while it has a blank. */
+export function lineSum(line: Line, vals: readonly (number | null)[], product = false): number | null {
   const cells = line.total ? line.cells.slice(0, -1) : line.cells;
   if (cells.some((i) => vals[i] === null)) return null;
-  return cells.reduce((s, i) => s + vals[i]!, 0);
+  return product ? cells.reduce((s, i) => s * vals[i]!, 1) : cells.reduce((s, i) => s + vals[i]!, 0);
 }
 
 /** Is a full line right? null while it has a blank. */
 export function lineOk(q: NumberPuzzle, line: Line, vals: readonly (number | null)[]): boolean | null {
-  const s = lineSum(line, vals);
+  const s = lineSum(line, vals, q.product);
   if (s === null) return null;
   if (line.total) {
     const last = vals[line.cells[line.cells.length - 1]];
@@ -731,13 +808,36 @@ export function lineOk(q: NumberPuzzle, line: Line, vals: readonly (number | nul
 /** Full lines that are wrong. */
 export const badLines = (q: NumberPuzzle, vals: readonly (number | null)[]) => q.lines.flatMap((l, i) => (lineOk(q, l, vals) === false ? [i] : []));
 
-export type PuzzleTag = "right" | "anyValid" | "notInSet" | "repeat" | "addedDown" | "sumHabit" | "oneExample" | "reversed" | "diagonal" | "crossing" | "lines" | "other";
+export type PuzzleTag =
+  | "right"
+  | "anyValid"
+  | "notInSet"
+  | "repeat"
+  | "addedDown"
+  /** Product pyramid: multiplied the brick above by its neighbour instead of dividing. */
+  | "mulDown"
+  /** Product pyramid: added the two bricks below instead of multiplying. */
+  | "addNotMul"
+  | "sumHabit"
+  | "oneExample"
+  | "reversed"
+  | "diagonal"
+  | "crossing"
+  | "lines"
+  | "other";
 
 /** Wrong values for one cell with a known cause: [cell, tag, value]. */
 export function cellSlips(q: NumberPuzzle): [number, PuzzleTag, number][] {
   const out: [number, PuzzleTag, number][] = [];
   const v = q.cells.map((c) => c.value);
-  if (q.type === "pyramid" || q.type === "grid")
+  if (q.type === "pyramid" && q.product)
+    for (const line of q.lines) {
+      const [x, y, top] = line.cells;
+      if (!q.cells[top].given) out.push([top, "addNotMul", v[x] + v[y]]);
+      if (!q.cells[x].given) out.push([x, "mulDown", v[top] * v[y]]);
+      if (!q.cells[y].given) out.push([y, "mulDown", v[top] * v[x]]);
+    }
+  else if (q.type === "pyramid" || q.type === "grid")
     for (const line of q.lines) {
       const last = line.cells[line.cells.length - 1];
       for (const c of line.cells.slice(0, -1))
@@ -759,9 +859,9 @@ export function cellSlips(q: NumberPuzzle): [number, PuzzleTag, number][] {
     }
   }
   if (q.type === "matrix" && q.rule !== null && blankCells(q)[0] === 8) {
-    const [a, b] = rowOf(v, 2);
-    const [a0, b0, c0] = rowOf(v, 0);
-    const [a1, b1, c1] = rowOf(v, 1);
+    const [a, b] = matrixGroup(v, 2, q.byCol);
+    const [a0, b0, c0] = matrixGroup(v, 0, q.byCol);
+    const [a1, b1, c1] = matrixGroup(v, 1, q.byCol);
     if (q.rule !== 0) out.push([8, "sumHabit", a + b]);
     MATRIX_RULES.forEach((r, i) => {
       if (i !== q.rule && r.f(a0, b0) === c0 && r.f(a1, b1) !== c1) out.push([8, "oneExample", r.f(a, b)]);
@@ -773,7 +873,7 @@ export function cellSlips(q: NumberPuzzle): [number, PuzzleTag, number][] {
   const seen = new Set<string>();
   return out.filter(([c, , x]) => {
     const key = `${c}:${x}`;
-    if (x === q.cells[c].value || x < 1 || seen.has(key)) return false;
+    if (x === q.cells[c].value || !Number.isInteger(x) || x < 1 || seen.has(key)) return false;
     seen.add(key);
     return true;
   });

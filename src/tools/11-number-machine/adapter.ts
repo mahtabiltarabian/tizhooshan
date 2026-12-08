@@ -6,13 +6,13 @@
 // or the index of the chosen option in pass and program questions.
 // Practice questions use the tool's default knobs (3 examples, ÷ allowed).
 
-import { buildMistake, inverse, machineMistake, makeMachineQuestion, type Level, type Machine, type MachineQuestionType, type Op, type OpForm } from "@/generators/number-machine";
+import { aroundBox, buildMistake, inverse, machineMistake, makeMachineQuestion, passesTest, type Level, type Machine, type MachineQuestionType, type Op, type OpForm } from "@/generators/number-machine";
 import { isChoice, makeSortQuestion, sortMistake } from "@/generators/sorting";
 import type { ToolAdapter } from "@/practice/adapter";
 import { fa } from "@/tools/registry";
 import { ltr as oneLine } from "@/practice/text";
 import { ltr, stepFa } from "./format";
-import { answerFa, machineHow } from "./MachineTryPanel";
+import { answerFa, branchEnds, machineHow, testOfFa } from "./MachineTryPanel";
 import { NUMBER_MACHINE_PRACTICE } from "./practice";
 import { sortAnswerFa, sortHow } from "./Sorting";
 
@@ -54,6 +54,9 @@ const NUDGE: Record<Type, string> = {
   guess: "قانون باید با همه مثال‌های جدول جور باشد، نه فقط با یکی.",
   build: "قانون باید با همه مثال‌های جدول جور باشد، نه فقط با یکی.",
   operator: "★ فقط یک قانون است؛ عددها را جای a و b در آن بگذار.",
+  missing: "جعبه گمشده از دو طرف معلوم می‌شود: از ورودی جلو برو و از خروجی عقب برگرد.",
+  cond: "ماشین شرطی اول عدد را می‌سنجد، بعد فقط یکی از دو راه را می‌رود.",
+  digits: "جعبه‌های رقمی با رقم‌های عدد کار می‌کنند؛ هر جعبه را جدا حساب کن.",
   sort: "کار را گام‌به‌گام روی کاغذ انجام بده، بی‌عجله.",
 };
 
@@ -62,7 +65,10 @@ const RULE: Record<Type, string> = {
   reverse: "از آخرین مرحله شروع کن و هر کار را برعکس کن: جمع با تفریق، ضرب با تقسیم.",
   guess: "مثال‌ها را با هم مقایسه کن: اگر خروجی به اندازه ورودی زیاد شود، ماشین فقط جمع یا تفریق دارد؛ اگر بیشتر، ضرب هم دارد.",
   build: "مثال‌ها را با هم مقایسه کن: اگر خروجی به اندازه ورودی زیاد شود، ماشین فقط جمع یا تفریق دارد؛ اگر بیشتر، ضرب هم دارد. ماشینت را روی همه مثال‌ها امتحان کن.",
-  operator: "a عدد سمت چپ ★ است و b عدد سمت راست؛ اگر پرانتز هست، اول داخل آن را حساب کن.",
+  operator: "a عدد سمت چپ ★ است و b عدد سمت راست؛ «a × a» یعنی a ضرب در خودش. اگر پرانتز هست، اول داخل آن را حساب کن.",
+  missing: "عددی که وارد جعبه می‌شود و عددی که بیرون می‌آید را پیدا کن؛ بعد ببین با علامت جعبه، کدام عدد یکی را به دیگری می‌برد.",
+  cond: "هر بار که عددی وارد ماشین می‌شود، دوباره شرط را بسنج. برای پیدا کردن ورودی، هر دو راه را برعکس برو و ببین جواب کدام راه با شرطش جور است.",
+  digits: "«مقلوب» رقم‌ها را از آخر به اول می‌نویسد، «جمع رقم‌ها» رقم‌های عدد را با هم جمع می‌کند و «× خودش» عدد را در خودش ضرب می‌کند. هر جعبه روی عددی کار می‌کند که همان لحظه به آن رسیده.",
   sort: "در یک دور، از چپ به راست هر دو جعبه همسایه را مقایسه کن و اگر چپی بزرگ‌تر بود جایشان را عوض کن. در برنامه، دستورهای داخل تکرار را هر بار به همان ترتیب انجام بده.",
 };
 
@@ -99,6 +105,19 @@ function firstStep(type: string, level: number, seed: number): string {
       return q.examples.length > 1
         ? "گام اول: مثال اول و دوم را کنار هم بگذار: ورودی چقدر بیشتر شد و خروجی چقدر؟"
         : "گام اول: ببین خروجی مثال اول از ورودی‌اش چقدر بیشتر یا چند برابر است.";
+    case "missing": {
+      const before = q.rule.slice(0, q.hide);
+      return before.length
+        ? `گام اول: ${fa(q.input)} را از ${before.length === 1 ? "جعبه" : `${fa(before.length)} جعبه`} پیش از جعبه گمشده رد کن تا ببینی چه عددی وارد آن می‌شود.`
+        : `گام اول: جعبه گمشده اولین جعبه است و ${fa(q.input)} وارد آن می‌شود. حالا از خروجی ${fa(q.output)} عقب برگرد تا ببینی چه عددی از آن بیرون آمده.`;
+    }
+    case "cond":
+      if (q.variant === "back") return `گام اول: ${fa(q.output)} را از راه «${branchEnds(q.test, true)[0]}» برعکس برو و ببین عددی که می‌رسی با شرط جور است یا نه؛ بعد راه دیگر را.`;
+      return `گام اول: ${fa(q.input)} ${testOfFa(q.test, q.input)}؛ پس از راه «${branchEnds(q.test, passesTest(q.test, q.input))[0]}» می‌رود.`;
+    case "digits":
+      return q.variant === "back"
+        ? "گام اول: از خروجی شروع کن و برعکسِ جعبه آخر را انجام بده (برعکسِ «مقلوب» خودش است)."
+        : `گام اول: ${fa(q.input)} را به جعبه اول (${ltr(stepFa(q.rule[0]))}) بده.`;
     case "operator":
       if (q.variant === "nested") return "گام اول: فقط داخل پرانتز را حساب کن؛ عدد اول جای a و عدد دوم جای b.";
       if (q.variant === "unknown") return "گام اول: □ را جای a بگذار و عدد داده‌شده را جای b؛ حالا یک معادله ساده داری.";
@@ -123,6 +142,9 @@ const PLAIN_STEP: Record<Type, string> = {
   guess: "گام اول: مثال اول و دوم را کنار هم بگذار: ورودی چقدر بیشتر شد و خروجی چقدر؟",
   build: "گام اول: مثال اول و دوم را کنار هم بگذار: ورودی چقدر بیشتر شد و خروجی چقدر؟",
   operator: "گام اول: در قانون، عدد سمت چپ ★ را جای a و عدد سمت راست را جای b بگذار.",
+  missing: "گام اول: از ورودی تا جعبه گمشده جلو برو.",
+  cond: "گام اول: ببین ورودی با شرط ماشین جور است یا نه.",
+  digits: "گام اول: فقط جعبه اول را حساب کن و عدد وسط راه را بنویس.",
   sort: "گام اول: فقط اولین کار را انجام بده و نتیجه را بنویس؛ بعد سراغ کار بعدی برو.",
 };
 
@@ -167,6 +189,14 @@ function answerLine(type: string, level: number, seed: number): { head: string; 
         : { head: `جواب: ${fa(q.query[0])} به ${fa(q.answer)} تبدیل می‌شود.`, how };
     case "build":
       return { head: `جواب: ${q.answer.kind === "op" ? "قانون" : "ماشین"} ${answerFa(q)} (هر ${q.answer.kind === "op" ? "قانونی" : "ماشینی"} که با همه مثال‌ها جور باشد درست است).`, how };
+    case "missing": {
+      const { u, w } = aroundBox(q);
+      return { head: `جواب: در جعبه ${ltr(`${stepFa(q.rule[q.hide])}`)} است (این جعبه ${fa(u)} را به ${fa(w)} می‌برد).`, how };
+    }
+    case "cond":
+      return { head: q.variant === "back" ? `جواب: ورودی ${fa(q.answer)} بود.` : `جواب: در پایان ${fa(q.answer)} بیرون می‌آید.`, how };
+    case "digits":
+      return { head: q.variant === "back" ? `جواب: ورودی ${fa(q.answer)} بود.` : `جواب: خروجی ${fa(q.answer)} است.`, how };
     case "operator": {
       const lhs = q.variant === "plain" ? `${fa(q.a)} ★ ${fa(q.b)}` : q.variant === "nested" ? `(${fa(q.a)} ★ ${fa(q.b)}) ★ ${fa(q.c)}` : "□";
       return { head: `جواب: ${ltr(`${lhs} = ${fa(q.answer)}`)}.`, how: `${how}.` };
@@ -183,7 +213,7 @@ function solution(type: string, level: number, seed: number): string {
 
 export const NUMBER_MACHINE_ADAPTER: ToolAdapter = {
   ...NUMBER_MACHINE_PRACTICE,
-  version: "number-machine@1",
+  version: "number-machine@2",
   grade,
   hints: (type, level, seed) => {
     const step = firstStep(type, level, seed);

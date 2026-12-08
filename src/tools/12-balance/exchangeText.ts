@@ -94,7 +94,9 @@ export function exchangeFeedback(q: ExchangeQuestion, v: number): { tone: Tone; 
       return near(
         q.variant === "leftover"
           ? `${fa(v)} تعداد ${goodName(g[1])}هاست؛ هنوز باید آن‌ها را با ${goodName(g[2])} عوض کنی.`
-          : `یک حلقه از زنجیره را جا انداختی: از ${goodName(g[q.from])} به ${goodName(g[1])} و بعد از ${goodName(g[1])} به ${goodName(g[q.to])} برو.`,
+          : g.length > 3
+            ? `یک حلقه از زنجیره را جا انداختی: باید از همه‌ی مبادله‌ها بگذری، یکی پس از دیگری: ${(q.from < q.to ? g : [...g].reverse()).map(goodName).join("، بعد ")}.`
+            : `یک حلقه از زنجیره را جا انداختی: از ${goodName(g[q.from])} به ${goodName(g[1])} و بعد از ${goodName(g[1])} به ${goodName(g[q.to])} برو.`,
       );
     case "perOne":
       return near("هر دانه را جدا عوض کردی؛ مبادله دسته‌ای است: اول بشمار چند دسته‌ی کامل داری.");

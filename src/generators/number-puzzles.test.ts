@@ -17,6 +17,8 @@ import {
   makeNumberPuzzle,
   MATRIX_RULES,
   matrixCandidates,
+  matrixCell,
+  matrixGroup,
   matrixRules,
   PUZZLE_TYPES,
   puzzleMistake,
@@ -329,8 +331,16 @@ describe("number puzzles", () => {
                 break;
               }
               case "pyramid":
-                if (q.cells.length !== (level === 1 ? 6 : 10)) fail("size");
-                if (n < [1, 5, 6][level - 1] || n > [2, 5, 6][level - 1]) fail(`${n} blanks`);
+                if (q.product) {
+                  // Product pyramid (levels 2 and 3): three rows; in log terms it is a sum pyramid, so the same rank test proves one answer.
+                  if (level === 1 || q.cells.length !== 6) fail("product size");
+                  if (n < [0, 2, 3][level - 1] || n > [0, 3, 3][level - 1]) fail(`${n} product blanks`);
+                  if (level === 3 && [3, 4, 5].every((c) => q.cells[c].given)) fail("no division");
+                  if (q.lines.some((l) => sol[l.cells[0]] * sol[l.cells[1]] !== sol[l.cells[2]])) fail("product brick");
+                } else {
+                  if (q.cells.length !== (level === 1 ? 6 : 10)) fail("size");
+                  if (n < [1, 5, 6][level - 1] || n > [2, 5, 6][level - 1]) fail(`${n} blanks`);
+                }
                 if (linearRank(q) !== n) fail("not one answer");
                 break;
               case "grid":
@@ -344,14 +354,18 @@ describe("number puzzles", () => {
                 if (blanks[0] !== 11 && cornerCandidates(q.rule!, sol, blanks[0]).join() !== String(sol[blanks[0]])) fail("corner not unique");
                 break;
               case "matrix":
-                // One blank in row 3 (the first or second number only at level 3).
-                if (q.cells.length !== 9 || n !== 1 || blanks[0] < 6 || (level < 3 && blanks[0] !== 8)) fail("blank");
-                // Every row follows the rule, and rows 1 and 2 fit no other rule.
-                if ([0, 1, 2].some((r) => MATRIX_RULES[q.rule!].f(sol[3 * r], sol[3 * r + 1]) !== sol[3 * r + 2])) fail("row breaks the rule");
-                if (matrixRules(sol).join() !== String(q.rule)) fail("rule not unique");
-                if (blanks[0] !== 8 && matrixCandidates(q.rule!, sol, blanks[0]).join() !== String(sol[blanks[0]])) fail("cell not unique");
-                // Read by columns, no rule fits: the table has one reading.
-                if (columnReading(sol, blanks[0])) fail("columns fit a rule");
+                // One blank in group 3 (the first or second number only at level 3); columns only from level 2.
+                if (q.cells.length !== 9 || n !== 1 || ![0, 1, 2].map((p) => matrixCell(2, p, q.byCol)).includes(blanks[0]) || (level < 3 && blanks[0] !== 8)) fail("blank");
+                if (level === 1 && q.byCol) fail("columns at level 1");
+                // Every group follows the rule, and groups 1 and 2 fit no other rule.
+                if ([0, 1, 2].some((r) => {
+                  const [a, b, c] = matrixGroup(sol, r, q.byCol);
+                  return MATRIX_RULES[q.rule!].f(a, b) !== c;
+                })) fail("group breaks the rule");
+                if (matrixRules(sol, q.byCol).join() !== String(q.rule)) fail("rule not unique");
+                if (blanks[0] !== 8 && matrixCandidates(q.rule!, sol, blanks[0], q.byCol).join() !== String(sol[blanks[0]])) fail("cell not unique");
+                // Read the other way, no rule fits: the table has one reading (level 3 does not say which).
+                if (columnReading(sol, blanks[0], q.byCol)) fail("other reading fits a rule");
                 if (level === 1 && q.rule! > 2) fail("level 1 rule");
                 break;
             }
@@ -401,15 +415,17 @@ describe("number puzzles", () => {
       const vals = solution(m) as (number | null)[];
       vals[8] = slip[2];
       expect(puzzleMistake(m, vals).tag).toBe("reversed");
-      expect(MATRIX_RULES[m.rule!].f(vals[7]!, vals[6]!)).toBe(slip[2]);
+      const [a, b] = matrixGroup(vals, 2, m.byCol);
+      expect(MATRIX_RULES[m.rule!].f(b!, a!)).toBe(slip[2]);
       reversed = true;
     }
     expect(reversed).toBe(true);
     for (let seed = 0; seed < 50; seed++) {
       const m = makeNumberPuzzle("matrix", 2, seed);
       const vals = solution(m) as (number | null)[];
-      if (vals[6]! + vals[7]! === vals[8]) continue;
-      vals[8] = vals[6]! + vals[7]!;
+      const [a, b] = matrixGroup(vals, 2, m.byCol);
+      if (a! + b! === vals[8]) continue;
+      vals[8] = a! + b!;
       expect(puzzleMistake(m, vals).tag).toBe("sumHabit");
       break;
     }
@@ -442,5 +458,60 @@ describe("number puzzles", () => {
   it("describes every rule with its own working", () => {
     for (const r of SHAPE_RULES) expect(r.expr("a", "b", "c")).toMatch(/a/);
     for (const r of MATRIX_RULES) expect(r.expr("a", "b")).toMatch(/a[^]*b|b[^]*a/);
+  });
+});
+
+describe("beyond adding (levels 2 and 3)", () => {
+  const seeds = Array.from({ length: 400 }, (_, s) => s);
+
+  it("keeps level 1 to adding and taking away", () => {
+    for (const s of seeds) {
+      expect([0, 1]).toContain(makeNumberPuzzle("shape", 1, s).rule);
+      expect([0, 1, 2]).toContain(makeNumberPuzzle("matrix", 1, s).rule);
+      expect(makeNumberPuzzle("pyramid", 1, s).product).toBeFalsy();
+      expect(makeNumberPuzzle("matrix", 1, s).byCol).toBeFalsy();
+    }
+  });
+
+  it("uses ×, ÷, squares and mixed rules at levels 2 and 3", () => {
+    const shapeRules = new Set(seeds.flatMap((s) => [makeNumberPuzzle("shape", 2, s).rule, makeNumberPuzzle("shape", 3, s).rule]));
+    // a × a + b + c, product minus sum, and b × c ÷ a all come up.
+    for (const r of [7, 8, 9]) expect(shapeRules).toContain(r);
+    const matrixRuleSet = new Set(seeds.flatMap((s) => [makeNumberPuzzle("matrix", 2, s).rule, makeNumberPuzzle("matrix", 3, s).rule]));
+    for (const r of [8, 9]) expect(matrixRuleSet).toContain(r);
+    // Product pyramids and column matrices at both levels.
+    for (const l of [2, 3] as const) {
+      expect(seeds.some((s) => makeNumberPuzzle("pyramid", l, s).product)).toBe(true);
+      expect(seeds.some((s) => makeNumberPuzzle("matrix", l, s).byCol)).toBe(true);
+    }
+  });
+
+  it("solves a product pyramid by dividing", () => {
+    const q = seeds.map((s) => makeNumberPuzzle("pyramid", 3, s)).find((p) => p.product)!;
+    const steps = solveSteps(q)!;
+    expect(valuesAfter(q, steps, steps.length)).toEqual(solution(q));
+    // A blank bottom brick: multiplying instead of dividing is its own slip.
+    const slip = cellSlips(q).find(([, t]) => t === "mulDown");
+    expect(slip).toBeDefined();
+    const vals = solution(q) as (number | null)[];
+    vals[slip![0]] = slip![2];
+    expect(puzzleMistake(q, vals).tag).toBe("mulDown");
+  });
+
+  it("reads a column matrix down each column", () => {
+    const q = seeds.map((s) => makeNumberPuzzle("matrix", 2, s)).find((p) => p.byCol)!;
+    const sol = solution(q);
+    for (let k = 0; k < 3; k++) {
+      const [a, b, c] = matrixGroup(sol, k, true);
+      expect(MATRIX_RULES[q.rule!].f(a, b)).toBe(c);
+    }
+    // The rows do not follow any one rule.
+    expect(columnReading(sol, 8, true)).toBe(false);
+  });
+
+  it("works a missing corner back through a division rule", () => {
+    // b × c ÷ a = 6 with b = 4, c = 9 gives a = 6.
+    const vals = [0, 0, 0, 0, 0, 0, 0, 0, 0, 4, 9, 6];
+    expect(cornerCandidates(9, vals, 8)).toEqual([6]);
   });
 });

@@ -62,14 +62,28 @@ describe("number machine: hand-picked examples", () => {
     if (sort.type !== "sort") throw new Error("sort");
     expect([sortMistake(sort, 1), sortMistake(sort, 3)]).toEqual(["fullSort", "nonNeighbour"]);
     // The notes quote these answers too.
-    expect(at("try=operator&level=3&seed=6").answer).toBe(22);
+    const nested = at("try=operator&level=3&seed=7");
+    expect([nested.answer, machineMistake(nested, 28)]).toEqual([40, "nestOrder"]);
+    // 5: a condition machine backwards; the other way's number fails its test.
+    const back = at("try=cond&level=3&seed=5");
+    expect([back.answer, machineMistake(back, 49), machineMistake(back, 46)]).toEqual([42, "wrongBranch", "noInvert"]);
+    // The newer kinds' notes.
+    const sq = at("try=operator&level=2&seed=10");
+    expect([sq.answer, machineMistake(sq, 8)]).toEqual([40, "doubled"]);
+    const miss = at("try=missing&level=2&seed=1");
+    expect([miss.answer, machineMistake(miss, 24)]).toEqual([3, "gaveValue"]);
+    const twice = at("try=cond&level=2&seed=2");
+    expect([twice.answer, machineMistake(twice, 68)]).toEqual([34, "stopEarly"]);
+    const revDigits = at("try=digits&level=1&seed=2");
+    expect([revDigits.answer, machineMistake(revDigits, 84)]).toEqual([48, "stopEarly"]);
+    expect(at("try=digits&level=3&seed=1").answer).toBe(72);
     const loop = tryQuestion("try=sort&level=1&seed=14");
     if (loop.type !== "sort") throw new Error("sort");
     expect([loop.answer, sortMistake(loop, 29), sortMistake(loop, 10)]).toEqual([13, "loopMore", "grouped"]);
   });
 
   it("every misconception scene is a link the test above checks", () => {
-    const checked = ["try=reverse&level=2&seed=8", "try=guess&level=1&seed=7", "try=run&level=2&seed=16", "try=operator&level=1&seed=1", "try=sort&level=2&seed=27"];
+    const checked = ["try=reverse&level=2&seed=8", "try=guess&level=1&seed=7", "try=run&level=2&seed=16", "try=operator&level=1&seed=1", "try=sort&level=2&seed=27", "try=cond&level=3&seed=5"];
     MACHINE_GUIDE.misconceptions.forEach((_, i) => expect(examples.find((e) => e.for === i)?.hash).toBe(checked[i]));
   });
 });

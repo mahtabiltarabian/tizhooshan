@@ -1,6 +1,6 @@
 "use client";
 
-import { blankCells, cornersOf, firstMove, lineOk, MATRIX_RULES, puzzleMistake, rowOf, SHAPE_RULES, type Level, type NumberPuzzle, type PuzzleType, type Step } from "@/generators/number-puzzles";
+import { blankCells, cornersOf, firstMove, lineOk, matrixCell, matrixGroup, MATRIX_RULES, puzzleMistake, SHAPE_RULES, type Level, type NumberPuzzle, type PuzzleType, type Step } from "@/generators/number-puzzles";
 import { NumberPad } from "@/toolkit/NumberPad";
 import { fa } from "@/tools/registry";
 import styles from "@/toolkit/TryPanel.module.css";
@@ -26,15 +26,18 @@ export function setFa(set: readonly number[]) {
 
 const LEVEL_HINT: Record<Level, string> = {
   1: "قانون فقط جمع و تفریق دارد.",
-  2: "در قانون ضرب هم هست.",
-  3: "قانون پنهان است؛ خودت پیدایش کن.",
+  2: "در قانون ضرب، تقسیم یا «عددی ضرب در خودش» هم هست.",
+  3: "قانون پنهان است و شاید چند کار پشت سر هم داشته باشد؛ خودت پیدایش کن.",
 };
 
 const MATRIX_LEVEL_HINT: Record<Level, string> = {
   1: "قانون فقط جمع و تفریق دارد.",
-  2: "در قانون ضرب هم هست.",
-  3: "قانون پنهان است؛ خانه خالی هم شاید وسط سطر باشد.",
+  2: "در قانون ضرب یا تقسیم هم هست.",
+  3: "قانون پنهان است؛ خانه خالی هم شاید عدد اول یا دوم باشد.",
 };
+
+/** "سطر" or "ستون": what a matrix's rule runs along. */
+export const groupWord = (q: NumberPuzzle) => (q.byCol ? "ستون" : "سطر");
 
 export function puzzlePrompt(q: NumberPuzzle, paper = false): string {
   const place = paper ? "بنویس" : "بگذار";
@@ -44,7 +47,7 @@ export function puzzlePrompt(q: NumberPuzzle, paper = false): string {
         ? `عددهای ${setFa(q.set!)} هر کدام یک بار در جدول می‌آیند و جمع هر سطر، هر ستون و هر دو قطر یکی است. اول آن جمع را پیدا کن، بعد جدول را کامل کن.`
         : `عددهای ${setFa(q.set!)} هر کدام یک بار در جدول می‌آیند. خانه‌های خالی را پر کن تا جمع هر سطر، هر ستون و هر دو قطر ${fa(q.target!)} شود.`;
     case "pyramid":
-      return "هر آجر، جمع دو آجر زیرش است. آجرهای خالی را پر کن.";
+      return q.product ? "هرم ضرب: هر آجر، ضرب دو آجر زیرش است. آجرهای خالی را پر کن." : "هر آجر، جمع دو آجر زیرش است. آجرهای خالی را پر کن.";
     case "grid":
       return "در ستون «جمع»، جمع هر سطر و در سطر «جمع»، جمع هر ستون نوشته شده. خانه‌های خالی را پر کن.";
     case "star":
@@ -62,6 +65,10 @@ export function puzzlePrompt(q: NumberPuzzle, paper = false): string {
       return `در هر مثلث، عدد وسط با یک قانون از سه عدد گوشه ساخته می‌شود. ${LEVEL_HINT[q.level]} ${blank % 4 === 3 ? "عدد وسط شکل ۳ چند است؟" : "عدد گوشه‌ای که «؟» دارد چند است؟"}`;
     }
     case "matrix":
+      if (q.level === 3)
+        return `قانون یا در همه سطرهاست (هر سطر از راست خوانده می‌شود) یا در همه ستون‌ها (هر ستون از بالا خوانده می‌شود). در هر کدام، عدد سوم با یک قانون از دو عدد اول ساخته می‌شود. اول ببین قانون در سطرهاست یا ستون‌ها. ${MATRIX_LEVEL_HINT[q.level]} عدد خانه «؟» چند است؟`;
+      if (q.byCol)
+        return `هر ستون از بالا خوانده می‌شود و در هر ستون، عدد سوم (پایین) با یک قانون از دو عدد بالای آن ساخته می‌شود. قانون همه ستون‌ها یکی است. ${MATRIX_LEVEL_HINT[q.level]} عدد خانه «؟» چند است؟`;
       return `هر سطر از راست خوانده می‌شود و در هر سطر، عدد سوم با یک قانون از دو عدد اول ساخته می‌شود. قانون همه سطرها یکی است. ${MATRIX_LEVEL_HINT[q.level]} عدد خانه «؟» چند است؟`;
   }
 }
@@ -70,7 +77,8 @@ export function puzzlePrompt(q: NumberPuzzle, paper = false): string {
 export function firstHint(q: NumberPuzzle): string {
   switch (firstMove(q)) {
     case "rule":
-      return q.type === "matrix" ? "اول فکر کن: چه قانونی در سطر ۱ و سطر ۲ هر دو درست است؟" : "اول فکر کن: چه قانونی در شکل ۱ و شکل ۲ هر دو درست است؟";
+      if (q.type === "matrix" && q.level === 3) return "اول فکر کن: دو سطر کامل را امتحان کن، بعد دو ستون کامل را؛ کدام با یک قانون جور درمی‌آیند؟";
+      return q.type === "matrix" ? `اول فکر کن: چه قانونی در ${groupWord(q)} ۱ و ${groupWord(q)} ۲ هر دو درست است؟` : "اول فکر کن: چه قانونی در شکل ۱ و شکل ۲ هر دو درست است؟";
     case "sum":
       return q.type === "ring"
         ? "اول فکر کن: جمع هر خط چند است؟ هر دایره روی دو خط است؛ پس شش خط با هم هر عدد را دو بار می‌شمارند."
@@ -109,6 +117,11 @@ export function stepText(q: NumberPuzzle, s: Step): string {
       const last = line.cells[line.cells.length - 1];
       const parts = line.cells.slice(0, -1);
       const what = q.type === "pyramid" ? "آجر" : "خانه";
+      if (q.product) {
+        const other = parts.find((i) => i !== s.cell)!;
+        if (s.cell === last) return `آجر بالا ضرب دو آجر زیرش است: ${ltr(`${parts.map((i) => fa(v[i])).join(" × ")} = ${fa(s.value)}`)}.`;
+        return `آجر خالی = آجر بالا تقسیم بر آجر کناری: ${ltr(`${fa(v[last])} ÷ ${fa(v[other])} = ${fa(s.value)}`)}.`;
+      }
       if (s.cell === last) return `${q.type === "pyramid" ? "آجر بالا جمع دو آجر زیرش است" : `جمع ${line.name}`}: ${ltr(`${parts.map((i) => fa(v[i])).join(" + ")} = ${fa(s.value)}`)}.`;
       return `${what} خالی = ${q.type === "pyramid" ? "آجر بالا" : `جمع ${line.name}`} منهای ${q.type === "pyramid" ? "آجر کناری" : "بقیه"}: ${ltr(`${fa(v[last])} − ${parts.filter((i) => i !== s.cell).map((i) => fa(v[i])).join(" − ")} = ${fa(s.value)}`)}.`;
     }
@@ -117,8 +130,8 @@ export function stepText(q: NumberPuzzle, s: Step): string {
     case "check": {
       if (q.type === "matrix") {
         const r = MATRIX_RULES[q.rule!];
-        const [a, b] = rowOf(v, s.shape);
-        return `سطر ${fa(s.shape + 1)}: ${r.words}: ${ltr(`${r.expr(fa(a), fa(b))} = ${fa(s.value)}`)} ✓`;
+        const [a, b] = matrixGroup(v, s.shape, q.byCol);
+        return `${groupWord(q)} ${fa(s.shape + 1)}: ${r.words}: ${ltr(`${r.expr(fa(a), fa(b))} = ${fa(s.value)}`)} ✓`;
       }
       const r = SHAPE_RULES[q.rule!];
       const [t, l, rr] = cornersFa(v, s.shape);
@@ -127,11 +140,12 @@ export function stepText(q: NumberPuzzle, s: Step): string {
     case "apply": {
       if (q.type === "matrix") {
         const r = MATRIX_RULES[q.rule!];
-        const row = rowOf(v, 2).map(fa);
-        if (s.cell === 8) return `همین قانون در سطر ۳: ${ltr(`${r.expr(row[0], row[1])} = ${fa(s.value)}`)}.`;
+        const row = matrixGroup(v, 2, q.byCol).map(fa);
+        const g = groupWord(q);
+        if (s.cell === 8) return `همین قانون در ${g} ۳: ${ltr(`${r.expr(row[0], row[1])} = ${fa(s.value)}`)}.`;
         const shown = [...row];
-        shown[s.cell % 3] = "؟";
-        return `در سطر ۳ عدد خالی را پیدا کن: ${ltr(`${r.expr(shown[0], shown[1])} = ${row[2]}`)}، پس ؟ = ${fa(s.value)} (امتحان کن: ${ltr(`${r.expr(row[0], row[1])} = ${row[2]}`)}).`;
+        shown[[0, 1].find((p) => matrixCell(2, p, q.byCol) === s.cell)!] = "؟";
+        return `در ${g} ۳ عدد خالی را پیدا کن: ${ltr(`${r.expr(shown[0], shown[1])} = ${row[2]}`)}، پس ؟ = ${fa(s.value)} (امتحان کن: ${ltr(`${r.expr(row[0], row[1])} = ${row[2]}`)}).`;
       }
       const r = SHAPE_RULES[q.rule!];
       const [t, l, rr] = cornersFa(v, 2);
@@ -172,14 +186,20 @@ export function feedback(q: NumberPuzzle, vals: readonly (number | null)[]): { t
             ? `نزدیک بود! برای آجر پایینی باید از آجر بالا کم کنی، نه اینکه جمع کنی: پایینی = بالایی − کناری.${hatch}`
             : `نزدیک بود! برای یک خانه، بقیه را از «جمع» کم کن، نه اینکه به آن اضافه کنی.${hatch}`,
       };
+    case "mulDown":
+      return { tone: "turned", text: `نزدیک بود! در هرم ضرب، آجر پایینی را با تقسیم پیدا می‌کنی، نه با ضرب: پایینی = بالایی ÷ کناری.${hatch}` };
+    case "addNotMul":
+      return { tone: "turned", text: `این هرمِ ضرب است: هر آجر ضرب دو آجر زیرش است، نه جمعشان.${hatch}` };
     case "sumHabit":
-      if (q.type === "matrix") return { tone: "turned", text: "فقط دو عدد اول را جمع کردی؛ ولی در سطرهای ۱ و ۲ عدد سوم جمع آن دو نیست. قانون دیگری را روی سطر ۱ امتحان کن." };
+      if (q.type === "matrix") return { tone: "turned", text: `فقط دو عدد اول را جمع کردی؛ ولی در ${groupWord(q)}های ۱ و ۲ عدد سوم جمع آن دو نیست. قانون دیگری را روی ${groupWord(q)} ۱ امتحان کن.` };
       return { tone: "turned", text: "فقط سه گوشه را جمع کردی؛ ولی در شکل‌های ۱ و ۲ عدد وسط جمع گوشه‌ها نیست. یک قانون دیگر را روی شکل ۱ امتحان کن." };
     case "oneExample":
-      if (q.type === "matrix") return { tone: "turned", text: "نزدیک بود! قانونی که پیدا کردی فقط در سطر ۱ درست است. قانون باید در سطر ۲ هم درست باشد." };
+      if (q.type === "matrix") return { tone: "turned", text: `نزدیک بود! قانونی که پیدا کردی فقط در ${groupWord(q)} ۱ درست است. قانون باید در ${groupWord(q)} ۲ هم درست باشد.` };
       return { tone: "turned", text: "نزدیک بود! قانونی که پیدا کردی فقط در شکل ۱ درست است. قانون باید در شکل ۲ هم درست باشد." };
     case "reversed":
-      return { tone: "turned", text: "نزدیک بود! قانون را درست پیدا کردی، ولی سطر ۳ را از چپ خواندی. عدد اول هر سطر سمت راست است." };
+      return q.byCol
+        ? { tone: "turned", text: "نزدیک بود! قانون را درست پیدا کردی، ولی جای دو عدد بالای ستون ۳ را عوض کردی. هر ستون از بالا خوانده می‌شود: عدد اول بالاترین است." }
+        : { tone: "turned", text: "نزدیک بود! قانون را درست پیدا کردی، ولی سطر ۳ را از چپ خواندی. عدد اول هر سطر سمت راست است." };
     case "crossing": {
       const [cell, good, bad] = m.cross!;
       const on = q.lines.filter((l) => l.cells.includes(cell)).length;
@@ -193,7 +213,7 @@ export function feedback(q: NumberPuzzle, vals: readonly (number | null)[]): { t
     case "lines":
       return { tone: "bad", text: `هنوز نه.${hatch} آن‌ها را درست کن و دوباره بررسی کن.` };
     default:
-      return { tone: "bad", text: q.type === "shape" ? "هنوز نه. قانون را روی هر دو شکل ۱ و ۲ امتحان کن، بعد در شکل ۳ به کار ببر." : q.type === "matrix" ? "هنوز نه. قانون را روی هر دو سطر ۱ و ۲ امتحان کن، بعد در سطر ۳ به کار ببر." : "هنوز نه. دوباره بررسی کن." };
+      return { tone: "bad", text: q.type === "shape" ? "هنوز نه. قانون را روی هر دو شکل ۱ و ۲ امتحان کن، بعد در شکل ۳ به کار ببر." : q.type === "matrix" ? `هنوز نه. قانون را روی هر دو ${groupWord(q)} ۱ و ۲ امتحان کن، بعد در ${groupWord(q)} ۳ به کار ببر.` : "هنوز نه. دوباره بررسی کن." };
   }
 }
 

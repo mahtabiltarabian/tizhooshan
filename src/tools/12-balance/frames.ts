@@ -3,6 +3,7 @@
 // thing off both pans keeps the balance); coins and bars have their own frames.
 
 import {
+  afterSuspects,
   blocksFor,
   coinWeighings,
   emptyPan,
@@ -207,9 +208,20 @@ export const powerFa = (k: number) => (k === 0 ? "۱" : k === 1 ? "۳" : `${Arra
 
 export function coinFrames(q: CoinQuestion): Frame[] {
   const n = q.n;
-  const path = coinWeighings(n, q.fake, q.heavy);
+  const after = q.variant === "after";
+  const path = coinWeighings(n, q.fake, q.heavy, after ? q.k : undefined);
   const word = q.heavy ? "سنگین‌تر" : "سبک‌تر";
-  const frames: Frame[] = [{ kind: "coins", n, heavy: q.heavy, w: null, alive: [0, n], tilt: 0, note: `${fa(n)} سکه؛ یکی ${word} است. سکه‌ها را سه گروه می‌کنیم، نه دو گروه.` }];
+  const frames: Frame[] = [
+    {
+      kind: "coins",
+      n,
+      heavy: q.heavy,
+      w: null,
+      alive: [0, n],
+      tilt: 0,
+      note: after ? `${fa(n)} سکه؛ یکی ${word} است. وزن‌کشی اول را خود پرسش گفته: ${fa(q.k)} سکه در برابر ${fa(q.k)} سکه.` : `${fa(n)} سکه؛ یکی ${word} است. سکه‌ها را سه گروه می‌کنیم، نه دو گروه.`,
+    },
+  ];
   path.forEach((w, i) => {
     const [a, b, c] = [w.a[1] - w.a[0], w.b[1] - w.b[0], w.c[1] - w.c[0]];
     frames.push({
@@ -233,6 +245,21 @@ export function coinFrames(q: CoinQuestion): Frame[] {
       note: w.tilt === 0 ? "ترازو متعادل ماند: تقلبی روی ترازو نیست، پس در گروه ج است." : `کفه ${lighterSide} بالا رفت؛ تقلبی ${word} است، پس در گروه ${where} است.`,
     });
   });
+  if (after) {
+    const [lo, hi] = afterSuspects(q);
+    const s = hi - lo;
+    frames.push({
+      kind: "coins",
+      n,
+      heavy: q.heavy,
+      w: null,
+      alive: [q.fake, q.fake + 1],
+      tilt: 0,
+      fake: q.fake,
+      note: `بعد از وزن‌کشی اول ${fa(s)} سکه‌ی مشکوک ماند. ${s <= 3 ? "از میان ۲ یا ۳ سکه یک وزن‌کشی بس است" : `${fa(q.answer)} وزن‌کشی از میان ${ltr(powerFa(q.answer))} سکه پیدا می‌کند ولی ${fa(q.answer - 1)} وزن‌کشی فقط از میان ${fa(3 ** (q.answer - 1))} سکه`}؛ پس ${fa(q.answer)} وزن‌کشی دیگر لازم است.`,
+    });
+    return frames;
+  }
   const k = q.variant === "min" ? q.answer : q.k;
   frames.push({
     kind: "coins",
@@ -272,7 +299,8 @@ export function ageFrames(q: AgeQuestion): Frame[] {
   const { older, younger, young: y, old: o, times: m, laterTimes: b, years: t } = q;
   const S = o + y;
   const D = o - y;
-  const scale = 11 / (o + (q.variant === "later" ? t : 0));
+  // The longest bar: the older one now, plus the years added later on.
+  const scale = 11 / (o + (q.variant === "later" || q.variant === "sumLater" || q.variant === "twiceLater" ? t : 0));
   const f = (rows: BarRow[], note: string, caption?: string): Frame => ({ kind: "bars", rows, scale, note, caption });
   const final = `جواب: ${q.askOlder ? older : younger} ${fa(q.answer)} سال دارد.`;
   const yl = fa(y);
@@ -321,6 +349,67 @@ export function ageFrames(q: AgeQuestion): Frame[] {
           `مثل ترازو، از هر دو نوار ${fa(b)} تکه و ${fa(t)} سال برمی‌داریم: ${fa(m - b)} تکه می‌ماند که ${ltr(`${fa(b - 1)} × ${fa(t)} = ${fa((b - 1) * t)}`)} سال است.`,
         ),
         f([{ name: older, parts: [...units(m, y, yl), extra(t)] }, { name: laterName, parts: twice(yl, false, false) }], `هر تکه: ${ltr(`${fa((b - 1) * t)} ÷ ${fa(m - b)} = ${yl}`)}. ${final}`),
+      ];
+    }
+    case "sumLater": {
+      const S2 = S + 2 * t;
+      return [
+        f([{ name: older, parts: units(m, y) }, { name: younger, parts: [unit("؟", false, y)] }], `اکنون: ${older} ${fa(m)} تکه‌ی برابر، ${younger} یک تکه.`),
+        f(
+          [{ name: older, parts: [...units(m, y), extra(t)] }, { name: younger, parts: [unit("؟", false, y), extra(t)] }],
+          `${fa(t)} سال بعد، به هر دو نوار ${fa(t)} سال اضافه می‌شود. آن موقع دو نوار روی هم ${fa(S2)} سال است.`,
+          `جمع = ${fa(S2)}`,
+        ),
+        f(
+          [{ name: older, parts: [...units(m, y), extra(t, true)] }, { name: younger, parts: [unit("؟", false, y), extra(t, true)] }],
+          `دو تکه‌ی ${fa(t)} ساله را کنار بگذار: ${ltr(`${fa(S2)} − ۲ × ${fa(t)} = ${fa(S)}`)}؛ این ${fa(m + 1)} تکه‌ی برابر است.`,
+          `${fa(m + 1)} تکه = ${fa(S)}`,
+        ),
+        f([{ name: older, parts: units(m, y, yl) }, { name: younger, parts: [unit(yl, false, y)] }], `هر تکه: ${ltr(`${fa(S)} ÷ ${fa(m + 1)} = ${yl}`)}. ${older}: ${ltr(`${fa(m)} × ${yl} = ${fa(o)}`)}. ${final}`),
+      ];
+    }
+    case "ago": {
+      // The ages then are the units: the younger one u, the older b·u; now both + t.
+      const u = y - t;
+      const ul = fa(u);
+      const nowName = `${fa(m)} × ${younger}`;
+      const times = (label: string, crossUnits: boolean, crossFirstT: boolean) =>
+        Array.from({ length: m }, (_, i) => [unit(label, crossUnits, u), extra(t, crossFirstT && i === 0)]).flat();
+      return [
+        f([{ name: `${older} (پیش)`, parts: units(b, u) }, { name: `${younger} (پیش)`, parts: [unit("؟", false, u)] }], `${fa(t)} سال پیش: ${younger} یک تکه بود و ${older} ${fa(b)} تکه.`),
+        f([{ name: older, parts: [...units(b, u), extra(t)] }, { name: younger, parts: [unit("؟", false, u), extra(t)] }], `اکنون به هر دو نوار ${fa(t)} سال اضافه شده.`),
+        f(
+          [{ name: older, parts: [...units(b, u), extra(t)] }, { name: nowName, parts: times("؟", false, false) }],
+          `اکنون ${older} ${fa(m)} برابر ${younger} است: نوار بالا با ${fa(m)} بار (یک تکه + ${fa(t)}) هم‌اندازه است.`,
+        ),
+        f(
+          [{ name: older, parts: [...units(b, u, "؟", m), extra(t, true)] }, { name: nowName, parts: times("؟", true, true) }],
+          `مثل ترازو، از هر دو نوار ${fa(m)} تکه و ${fa(t)} سال برمی‌داریم: ${fa(b - m)} تکه می‌ماند که ${ltr(`${fa(m - 1)} × ${fa(t)} = ${fa((m - 1) * t)}`)} سال است.`,
+        ),
+        f(
+          [{ name: older, parts: [...units(b, u, ul), extra(t)] }, { name: younger, parts: [unit(ul, false, u), extra(t)] }],
+          `هر تکه: ${ltr(`${fa((m - 1) * t)} ÷ ${fa(b - m)} = ${ul}`)}. ${younger} اکنون ${ltr(`${ul} + ${fa(t)} = ${yl}`)}${q.askOlder ? `، ${older} ${ltr(`${fa(m)} × ${yl} = ${fa(o)}`)}` : ""}. ${final}`,
+        ),
+      ];
+    }
+    case "twiceLater": {
+      const u = y + t;
+      const ul = fa(u);
+      return [
+        f([{ name: older, parts: [unit("؟", false, y), extra(D)] }, { name: younger, parts: [unit("؟", false, y)] }], `اکنون: نوار ${older} ${fa(D)} سال بلندتر است. این اختلاف هیچ‌وقت عوض نمی‌شود.`, `اختلاف = ${fa(D)}`),
+        f(
+          [{ name: `${older} (بعد)`, parts: units(b, u) }, { name: `${younger} (بعد)`, parts: [unit("؟", false, u)] }],
+          `${fa(t)} سال بعد: ${younger} یک تکه است و ${older} ${fa(b)} تکه.`,
+        ),
+        f(
+          [{ name: `${older} (بعد)`, parts: units(b, u, "؟", 1) }, { name: `${younger} (بعد)`, parts: [unit("؟", true, u)] }],
+          `تکه‌ی مشترک را کنار بگذار: ${fa(b - 1)} تکه می‌ماند که همان ${fa(D)} سال اختلاف است.`,
+          `${fa(b - 1)} تکه = ${fa(D)}`,
+        ),
+        f(
+          [{ name: `${older} (بعد)`, parts: units(b, u, ul) }, { name: `${younger} (بعد)`, parts: [unit(ul, false, u)] }],
+          `هر تکه: ${ltr(`${fa(D)} ÷ ${fa(b - 1)} = ${ul}`)}؛ این سن ${younger} در ${fa(t)} سال بعد است. اکنون: ${ltr(`${ul} − ${fa(t)} = ${yl}`)}${q.askOlder ? `، ${older}: ${ltr(`${yl} + ${fa(D)} = ${fa(o)}`)}` : ""}. ${final}`,
+        ),
       ];
     }
   }

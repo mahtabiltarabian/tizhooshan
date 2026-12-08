@@ -6,15 +6,18 @@
 // goes into each box and comes out changed. Run backwards, the token goes
 // right to left and each box shows its inverse step. Adding and multiplying
 // boxes differ in shape as well as colour; a hidden box is hatched with "؟".
+// Digit boxes (مقلوب, جمع رقم‌ها) and «× خودش» have a third look: a dashed
+// inner edge. A box whose number alone is hidden shows its sign and "□".
 
-import { inverse, isMult, type Example, type OpDef, type Step } from "@/generators/number-machine";
-import { numFa, opDefFa, stepFa } from "./format";
+import { inverse, isMult, isSpecial, type Example, type OpDef, type Step } from "@/generators/number-machine";
+import { numFa, opDefFa, stepFa, SYM } from "./format";
 
 export const INK = "#0f172a";
 const SOFT = "#5b6476";
 const TOKEN = "#ffc93d";
 const ADD_FILL = "#dcebff";
 const MULT_FILL = "#ffe3c2";
+const SPECIAL_FILL = "#e2f3dc";
 const HOUSING = "#fbf7ef";
 
 const round = (v: number) => Math.round(v * 1e4) / 1e4;
@@ -54,6 +57,10 @@ interface MachineProps {
   width: number;
   /** Words over the input and output (the default is ورودی and خروجی). */
   ends?: [string, string];
+  /** A box whose number is hidden: its sign and "□". */
+  blank?: number;
+  /** Fade the whole belt (the branch a number does not take). */
+  dim?: boolean;
 }
 
 /** x of slot i (even: values, odd: boxes) and sizes, for n steps in `width`. */
@@ -67,7 +74,7 @@ export function machineLayout(n: number, cx: number, width: number) {
   };
 }
 
-export function MachineG({ steps, values, token, back, cx, cy, width, ends = ["ورودی", "خروجی"] }: MachineProps) {
+export function MachineG({ steps, values, token, back, cx, cy, width, ends = ["ورودی", "خروجی"], blank, dim }: MachineProps) {
   const n = steps.length;
   const { x, boxW, tagW, pitch } = machineLayout(n, cx, width);
   const boxH = 1.7;
@@ -127,12 +134,14 @@ export function MachineG({ steps, values, token, back, cx, cy, width, ends = ["�
       );
     const shown = back ? inverse(s) : s;
     const mult = isMult(s.op);
-    const label = stepFa(shown);
+    const special = isSpecial(s.op);
+    const label = k === blank ? `${SYM[s.op]}□` : stepFa(shown);
     return (
       <g key={`b${k}`}>
-        {/* Adding boxes are square-cornered, multiplying boxes round-cornered with a double edge. */}
-        <rect x={round(bx - boxW / 2)} y={top} width={round(boxW)} height={boxH} rx={mult ? 0.55 : 0.08} fill={mult ? MULT_FILL : ADD_FILL} stroke={INK} strokeWidth={2.5} vectorEffect="non-scaling-stroke" />
+        {/* Adding boxes are square-cornered, multiplying boxes round-cornered with a double edge, digit boxes with a dashed inner edge. */}
+        <rect x={round(bx - boxW / 2)} y={top} width={round(boxW)} height={boxH} rx={mult ? 0.55 : special ? 0.3 : 0.08} fill={mult ? MULT_FILL : special ? SPECIAL_FILL : ADD_FILL} stroke={INK} strokeWidth={2.5} vectorEffect="non-scaling-stroke" />
         {mult && <rect x={round(bx - boxW / 2 + 0.1)} y={top + 0.1} width={round(boxW - 0.2)} height={boxH - 0.2} rx={0.45} fill="none" stroke={INK} strokeWidth={1} vectorEffect="non-scaling-stroke" />}
+        {special && <rect x={round(bx - boxW / 2 + 0.12)} y={top + 0.12} width={round(boxW - 0.24)} height={boxH - 0.24} rx={0.22} fill="none" stroke={INK} strokeWidth={1} strokeDasharray="3 2" vectorEffect="non-scaling-stroke" />}
         {back && (
           <text x={bx} y={round(top + 0.3)} fontSize={0.24} fontWeight={700} textAnchor="middle" dominantBaseline="central" fill={SOFT}>
             برعکس
@@ -159,7 +168,7 @@ export function MachineG({ steps, values, token, back, cx, cy, width, ends = ["�
 
   const labelY = round(cy - boxH / 2 - 0.35);
   return (
-    <g>
+    <g opacity={dim ? 0.45 : 1}>
       <MachineDefs />
       <rect x={round(left)} y={round(cy - boxH / 2 - 0.25)} width={round(right - left)} height={round(boxH + 0.5)} rx={0.35} fill={HOUSING} stroke={INK} strokeWidth={3} vectorEffect="non-scaling-stroke" />
       <text x={cx} y={round(cy + boxH / 2 + 0.6)} fontSize={0.34} fontWeight={700} textAnchor="middle" dominantBaseline="central" fill={SOFT}>
@@ -177,10 +186,10 @@ export function MachineG({ steps, values, token, back, cx, cy, width, ends = ["�
         </g>
       )}
       {boxes}
-      <text x={x(0)} y={labelY} fontSize={0.32} fontWeight={700} textAnchor="middle" dominantBaseline="central" fill={INK}>
+      <text x={x(0)} y={labelY} fontSize={0.32} fontWeight={700} textAnchor="middle" dominantBaseline="central" fill={INK} style={{ direction: "rtl" }}>
         {ends[0]}
       </text>
-      <text x={x(2 * n)} y={labelY} fontSize={0.32} fontWeight={700} textAnchor="middle" dominantBaseline="central" fill={INK}>
+      <text x={x(2 * n)} y={labelY} fontSize={0.32} fontWeight={700} textAnchor="middle" dominantBaseline="central" fill={INK} style={{ direction: "rtl" }}>
         {ends[1]}
       </text>
     </g>
@@ -312,12 +321,12 @@ export function LinesG({ lines, shown, cx, y, size = 0.5 }: { lines: string[]; s
 }
 
 /** A standalone machine for the worksheet: shown or empty boxes. */
-export function MachineSvg({ steps, values, width = 300 }: { steps: (Step | null)[]; values: (number | null | undefined)[]; width?: number }) {
+export function MachineSvg({ steps, values, width = 300, blank }: { steps: (Step | null)[]; values: (number | null | undefined)[]; width?: number; blank?: number }) {
   const n = steps.length;
   const w = Math.min(15, 4.2 * n + 2);
   return (
     <svg width={width} height={round((width * 3.5) / w)} viewBox={`${-w / 2} -1.5 ${w} 3.5`} style={{ direction: "ltr", maxWidth: "100%", height: "auto" }}>
-      <MachineG steps={steps} values={values} cx={0} cy={0} width={w} />
+      <MachineG steps={steps} values={values} cx={0} cy={0} width={w} blank={blank} />
     </svg>
   );
 }

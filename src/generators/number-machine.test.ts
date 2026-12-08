@@ -4,6 +4,12 @@ import {
   backRule,
   buildMistake,
   cleanTrace,
+  condRun,
+  condTrace,
+  digitSum,
+  isMult,
+  passesTest,
+  reverseDigits,
   decodeMachine,
   encodeMachine,
   inverse,
@@ -31,7 +37,7 @@ import {
   wrongOrders,
 } from "./number-machine";
 
-const TYPES: MachineQuestionType[] = ["run", "reverse", "guess", "build", "operator"];
+const TYPES: MachineQuestionType[] = ["run", "reverse", "guess", "build", "operator", "missing", "cond", "digits"];
 const LEVELS: Level[] = [1, 2, 3];
 const whole = (v: number) => Number.isInteger(v) && v >= 0 && v <= MAX;
 
@@ -190,6 +196,51 @@ describe("number machine questions", () => {
               }
               break;
             }
+            case "missing": {
+              need(q.rule.length === (level === 1 ? 2 : 3), "steps by level");
+              const t = cleanTrace(q.input, q.rule);
+              need(t !== null && q.input >= 1 && t[q.rule.length] === q.output, "whole trace to the output");
+              if (level === 3) need(isMult(q.rule[q.hide].op), "level 3 hides a × or ÷ box");
+              // With the sign shown, exactly one number in the box takes the input to the output.
+              let n = 0;
+              for (let k = 1; k <= MAX; k++) {
+                const r = q.rule.map((s, i) => (i === q.hide ? { op: s.op, n: k } : s));
+                if (close(runRule(q.input, r), q.output)) n += k === q.answer ? 1 : 100;
+              }
+              need(n === 1, "one number fits the box");
+              break;
+            }
+            case "cond": {
+              need(level === 1 ? q.variant === "once" && q.test.kind === "even" : true, "level 1 is one pass, even or odd");
+              need(q.variant === "twice" ? q.passes >= 2 : q.passes === 1, "passes");
+              const t = condTrace(q, q.input, q.passes);
+              need(t.every(whole), "whole all the way");
+              need(t[q.passes] === q.output, "output");
+              if (q.variant === "back") {
+                need(q.answer === q.input, "answer is the input");
+                // Every whole number up to well past MAX: only one goes to this output.
+                let n = 0;
+                for (let x = 0; x <= 3 * MAX; x++) if (close(condRun(q, x), q.output)) n += x === q.answer ? 1 : 100;
+                need(n === 1, "one input");
+              } else need(q.answer === q.output, "answer is the output");
+              if (q.variant === "twice") need(new Set(t.slice(0, -1).map((x) => passesTest(q.test, x))).size === 2, "both ways used");
+              break;
+            }
+            case "digits": {
+              need(q.input >= 10 && q.input <= 99, "two-digit input");
+              const t = cleanTrace(q.input, q.rule);
+              need(t !== null && t[q.rule.length] === q.output, "whole trace");
+              need(q.rule.some((s) => s.op === "rev" || s.op === "dsum" || s.op === "sq"), "a digit box");
+              // Never reverses a number ending in 0 (so "۴۰ → ۴" never decides an answer).
+              need(!q.rule.some((s, i) => s.op === "rev" && t !== null && t[i] % 10 === 0), "no reversed zero");
+              if (q.variant === "back") {
+                need(level === 3 && q.answer === q.input, "back at level 3");
+                let n = 0;
+                for (let x = 10; x <= 99; x++) if (close(runRule(x, q.rule), q.output)) n += x === q.answer ? 1 : 100;
+                need(n === 1, "one two-digit input");
+              } else need(level < 3 && q.answer === q.output, "run below level 3");
+              break;
+            }
             case "operator": {
               need(level < 3 ? q.variant === "plain" : q.variant !== "plain", "variant by level");
               if (q.variant === "plain") need(opValue(q.op, q.a, q.b) === q.answer && q.a !== q.b, "plain");
@@ -299,5 +350,63 @@ describe("number machine questions", () => {
     const odd = { ...run, rule: [{ op: "+" as Op, n: 1 }, { op: "+" as Op, n: 2 }, { op: "×" as Op, n: 3 }], answer: 21 };
     expect(machineMistake(odd, 19)).toBe("order");
     expect(orderUsed(odd, 19)).toEqual([1, 2, 0]);
+  });
+});
+
+describe("digit boxes, conditions and squares", () => {
+  it("works on digits", () => {
+    expect(reverseDigits(37)).toBe(73);
+    expect(reverseDigits(40)).toBe(4);
+    expect(digitSum(486)).toBe(18);
+    expect(applyStep(12, { op: "sq", n: 0 })).toBe(144);
+    expect(applyStep(37, { op: "rev", n: 0 })).toBe(73);
+    expect(applyStep(48, { op: "dsum", n: 0 })).toBe(12);
+    // Links carry digit boxes too.
+    const m: Machine = { kind: "machine", rule: [{ op: "rev", n: 0 }, { op: "+", n: 5 }, { op: "dsum", n: 0 }] };
+    expect(decodeMachine(encodeMachine(m))).toEqual(m);
+  });
+
+  it("names the new slips", () => {
+    // A missing box: the value next to it is not the box's number.
+    const miss = makeMachineQuestion("missing", 2, 3);
+    if (miss.type !== "missing") throw new Error("type");
+    const named = slips(miss).filter(([, v]) => v !== miss.answer);
+    for (const [tag, v] of named) expect(machineMistake(miss, v)).toBe(tag);
+    // A condition read wrongly.
+    let branch = false;
+    for (let seed = 0; seed < 200 && !branch; seed++) {
+      const q = makeMachineQuestion("cond", 1, seed);
+      const s = slips(q as never).find(([tag, v]) => tag === "wrongBranch" && v !== (q as { answer: number }).answer);
+      if (!s) continue;
+      expect(machineMistake(q as never, s[1])).toBe("wrongBranch");
+      branch = true;
+    }
+    expect(branch).toBe(true);
+    // a × a worked as 2a.
+    let doubled = false;
+    for (let seed = 0; seed < 400 && !doubled; seed++) {
+      const q = makeMachineQuestion("operator", 2, seed);
+      if (q.type !== "operator" || !q.op.s) continue;
+      const s = slips(q).find(([tag]) => tag === "doubled");
+      if (!s || s[1] === q.answer) continue;
+      expect(machineMistake(q, s[1])).toBe("doubled");
+      doubled = true;
+    }
+    expect(doubled).toBe(true);
+  });
+
+  it("brings every new kind at every level", () => {
+    const seen = new Set<string>();
+    for (let seed = 0; seed < 300; seed++)
+      for (const level of LEVELS) {
+        const c = makeMachineQuestion("cond", level, seed);
+        if (c.type === "cond") seen.add(`cond ${level} ${c.variant} ${c.test.kind}`);
+        const d = makeMachineQuestion("digits", level, seed);
+        if (d.type === "digits") for (const s of d.rule) seen.add(`digits ${s.op}`);
+        const o = makeMachineQuestion("operator", level, seed);
+        if (o.type === "operator" && o.op.s) seen.add(`square ${level}`);
+      }
+    for (const k of ["cond 1 once even", "cond 2 twice even", "cond 2 once more", "cond 3 back even", "cond 3 twice more", "digits rev", "digits dsum", "digits sq", "square 2", "square 3"]) expect(seen).toContain(k);
+    expect([...seen].some((k) => k.startsWith("square 1"))).toBe(false);
   });
 });

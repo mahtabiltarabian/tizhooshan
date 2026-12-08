@@ -39,7 +39,7 @@ describe("balance adapter", () => {
     expect(A.types).toEqual(P.types);
     expect(A.levels).toEqual(P.levels);
     expect(A.tags).toEqual(P.tags);
-    expect(A.version).toBe("balance@1");
+    expect(A.version).toBe("balance@2");
     expect(P.types.map((t) => [t.key, t.label])).toEqual(Object.entries(BALANCE_TYPE_LABEL));
     expect(P.tags.right).toBeTruthy();
     expect(P.tags.other).toBeTruthy();
