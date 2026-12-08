@@ -146,7 +146,8 @@ export function PivotG({ at, deg }: { at: Pt; deg?: number }) {
   const [x, y] = at;
   const cw = (deg ?? 90) > 0;
   const r = 0.9;
-  const sweep = Math.min(150, Math.abs(deg ?? 90)) * (Math.PI / 180);
+  // Long turns get a long arrow (up to most of a circle), so 270° looks different from 90°.
+  const sweep = Math.max(30, Math.min(320, Math.abs(deg ?? 90))) * (Math.PI / 180);
   const a0 = -Math.PI / 2;
   const p0: Pt = [x + r * Math.cos(a0), -y + r * Math.sin(a0)];
   const a1 = a0 + (cw ? sweep : -sweep);
@@ -161,7 +162,7 @@ export function PivotG({ at, deg }: { at: Pt; deg?: number }) {
       </defs>
       {deg !== undefined && (
         <path
-          d={`M${p0[0]},${p0[1]} A${r},${r} 0 0 ${cw ? 1 : 0} ${p1[0]},${p1[1]}`}
+          d={`M${p0[0]},${p0[1]} A${r},${r} 0 ${sweep > Math.PI ? 1 : 0} ${cw ? 1 : 0} ${p1[0]},${p1[1]}`}
           fill="none"
           stroke="#e5484d"
           strokeWidth={0.08}
@@ -170,6 +171,33 @@ export function PivotG({ at, deg }: { at: Pt; deg?: number }) {
       )}
       <circle cx={x} cy={-y} r={0.18} fill="#e5484d" stroke="#fff" strokeWidth={0.05} />
     </g>
+  );
+}
+
+/**
+ * A small turning arrow for buttons and labels, drawn like the arrow at the
+ * turning point: it starts at the top and goes clockwise (to the right) or
+ * counter-clockwise (to the left). Font glyphs such as ↻ ↺ look different in
+ * each font and were read the wrong way round, so the icon is drawn.
+ */
+export function TurnIcon({ cw, size = 26 }: { cw: boolean; size?: number }) {
+  // A three-quarter circle over the top, from bottom-left to bottom-right
+  // (clockwise) or the other way, with the head at the end. Screen y is down.
+  const r = 6.8;
+  const dir = cw ? 1 : -1;
+  const a0 = cw ? (3 * Math.PI) / 4 : Math.PI / 4;
+  const a1 = a0 + dir * 1.5 * Math.PI;
+  const at = (a: number) => [12 + r * Math.cos(a), 12 + r * Math.sin(a)];
+  const p0 = at(a0);
+  const p1 = at(a1);
+  const tx = -Math.sin(a1) * dir;
+  const ty = Math.cos(a1) * dir;
+  const head = `M${p1[0] + tx * 6},${p1[1] + ty * 6} L${p1[0] - ty * 4.6},${p1[1] + tx * 4.6} L${p1[0] + ty * 4.6},${p1[1] - tx * 4.6} Z`;
+  return (
+    <svg width={size} height={size} viewBox="0 0 24 24" aria-hidden="true" focusable="false" style={{ verticalAlign: "middle", flex: "none" }}>
+      <path d={`M${p0[0]},${p0[1]} A${r},${r} 0 1 ${cw ? 1 : 0} ${p1[0]},${p1[1]}`} fill="none" stroke="currentColor" strokeWidth={2.6} strokeLinecap="round" />
+      <path d={head} fill="currentColor" />
+    </svg>
   );
 }
 

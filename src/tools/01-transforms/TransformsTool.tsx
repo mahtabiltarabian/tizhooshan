@@ -24,13 +24,23 @@ import { fa } from "@/tools/registry";
 import styles from "@/toolkit/ToolLayout.module.css";
 import { TRANSFORMS_ADAPTER } from "./adapter";
 import { TRANSFORMS_GUIDE } from "./guide";
-import { countFrom, progress } from "./Pictures";
-import { TransformScene } from "./Scene";
+import { countFrom, progress, TurnIcon } from "./Pictures";
+import { motionStates, rectAround, TransformScene, type Rect } from "./Scene";
+import { addTurn, turnMeaning, turnWords } from "./moveText";
+import ts from "./TransformsTool.module.css";
 import { MOVE_NAME, TRANSFORM_TYPE_LABEL, TransformTryPanel, vecText, type SceneSetup } from "./TransformTryPanel";
 
 type Mode = "explore" | "show" | "try";
 type MoveKind = "mirror" | "water" | "rotate" | "shift";
 type Brush = "cell" | "letter";
+
+/** One short rule per move, under the controls of "build it yourself". */
+const EXPLORE_NOTE: Record<MoveKind, string> = {
+  mirror: "قانون آینه: هر خانه به همان فاصله، آن طرف آینه می‌رود؛ چپ و راست عوض می‌شود.",
+  water: "قانون آب: هر خانه به همان فاصله، زیر آب می‌رود؛ بالا و پایین عوض می‌شود.",
+  rotate: "قانون چرخش: فاصله هر خانه تا نقطه قرمز عوض نمی‌شود؛ شکل فقط دور آن می‌چرخد و برعکس نمی‌شود.",
+  shift: "قانون انتقال: همه خانه‌ها به یک اندازه و یک طرف سُر می‌خورند؛ شکل نمی‌چرخد.",
+};
 
 const W = 16;
 const H = 10;
@@ -48,13 +58,13 @@ const STARTER: Figure = {
   mark: { at: [3.5, 5.5], symbol: "F", m: [1, 0, 0, 1] },
 };
 
-const SHOW_CHOICES: { key: string; label: string; moves: MoveName[] }[] = [
+const SHOW_CHOICES: { key: string; label: string; turn?: "cw" | "ccw"; moves: MoveName[] }[] = [
   { key: "mirror", label: "آینه", moves: ["mirror"] },
   { key: "water", label: "آب", moves: ["water"] },
-  { key: "cw90", label: "۹۰° ↻", moves: ["cw90"] },
-  { key: "r180", label: "۱۸۰°", moves: ["r180"] },
-  { key: "ccw90", label: "۹۰° ↺", moves: ["ccw90"] },
-  { key: "combo", label: "آینه، بعد ۹۰° ↻", moves: ["mirror", "cw90"] },
+  { key: "cw90", label: "۹۰° ساعتگرد", turn: "cw", moves: ["cw90"] },
+  { key: "r180", label: "۱۸۰° (نیم‌دور)", moves: ["r180"] },
+  { key: "ccw90", label: "۹۰° پادساعتگرد", turn: "ccw", moves: ["ccw90"] },
+  { key: "combo", label: "آینه، بعد ۹۰° ساعتگرد", moves: ["mirror", "cw90"] },
   // A slide has no named move: it is shown in its two parts (see SHOW_SLIDE).
   { key: "shift", label: "انتقال", moves: [] },
 ];
@@ -62,15 +72,23 @@ const SHOW_CHOICES: { key: string; label: string; moves: MoveName[] }[] = [
 /** The slide shown in "show me": across, then up. */
 const SHOW_SLIDE: Pt = [5, 2];
 const SHIFT_WHY =
-  "انتقال: هر خانه شکل به یک اندازه و یک جهت جابه‌جا می‌شود؛ شکل نه می‌چرخد و نه برعکس می‌شود و حرف همان‌طور می‌ماند. از یک خانه شکل بشمار، نه از لبه شکل: هر پرش یک خانه است و خانه شروع شمرده نمی‌شود.";
+  "انتقال یعنی سُر دادن. همه خانه‌های شکل به یک اندازه و به یک طرف می‌روند. شکل نمی‌چرخد و برعکس هم نمی‌شود؛ حرف روی شکل همان‌طور می‌ماند. ترفند: یک خانه شکل را انتخاب کن و پرش‌هایش را تا همان خانه در تصویر بشمار. خانه‌ای که از آن راه افتادی را نشمار.";
 
 const SHOW_WHY: Record<MoveName, string> = {
-  mirror: "آینه: هر خانه به همان فاصله، آن طرف آینه می‌رود. چپ و راست جابه‌جا می‌شود، بالا و پایین نه. حرف برعکس می‌شود.",
-  water: "آب: هر خانه به همان فاصله، زیر خط آب می‌رود. بالا و پایین جابه‌جا می‌شود، چپ و راست نه. حرف وارونه و برعکس می‌شود.",
-  cw90: "چرخش ۹۰ درجه ساعتگرد: شکل مثل عقربه ساعت یک‌چهارم دور می‌زند. بالای شکل به راست می‌رود. حرف برعکس نمی‌شود، فقط می‌خوابد.",
-  r180: "نیم‌دور: شکل دو بار ۹۰ درجه می‌چرخد. بالا پایین می‌شود و راست چپ؛ ولی حرف برعکس نمی‌شود.",
-  ccw90: "چرخش ۹۰ درجه پادساعتگرد: خلاف عقربه ساعت یک‌چهارم دور. بالای شکل به چپ می‌رود.",
+  mirror:
+    "آینه: هر خانه همان قدر که تا آینه فاصله دارد، آن طرف آینه می‌رود. چپ و راست جابه‌جا می‌شود، ولی بالا و پایین نه. حرف برعکس می‌شود، مثل وقتی جلوی آینه دست راستت را بالا می‌بری. ترفند: خانه‌ای که به آینه چسبیده، در تصویر هم به آینه می‌چسبد.",
+  water:
+    "آب: هر خانه همان قدر که تا لب آب فاصله دارد، زیر آب می‌رود. بالا و پایین جابه‌جا می‌شود، ولی چپ و راست نه. حرف سر و ته و برعکس می‌شود، مثل عکس درخت در دریاچه. ترفند: بالاترین خانه شکل، در آب پایین‌ترین خانه می‌شود.",
+  cw90:
+    "چرخش ۹۰ درجه ساعتگرد: شکل مثل عقربه ساعت، یک‌چهارم دور می‌زند. بالای شکل به سمت راست می‌خوابد. شکل برعکس نمی‌شود، فقط می‌خوابد. ترفند: کاغذ را در دستت به سمت راست بخوابان.",
+  r180: "نیم‌دور (۱۸۰ درجه): شکل دو بار ۹۰ درجه می‌چرخد. بالا پایین می‌شود و راست چپ؛ ولی شکل برعکس نمی‌شود. ترفند: نیم‌دور ساعتگرد و نیم‌دور پادساعتگرد یک جواب دارند.",
+  ccw90:
+    "چرخش ۹۰ درجه پادساعتگرد: شکل خلاف عقربه ساعت، یک‌چهارم دور می‌زند. بالای شکل به سمت چپ می‌خوابد. شکل برعکس نمی‌شود. ترفند: کاغذ را در دستت به سمت چپ بخوابان.",
 };
+
+/** Angles the turn buttons add, in degrees. */
+const TURN_STEPS = [45, 90, 180];
+
 
 export function TransformsTool() {
   const [mode, setMode] = useState<Mode>("explore");
@@ -97,6 +115,12 @@ export function TransformsTool() {
     return () => cancelAnimationFrame(frame);
   }, [run]);
   const animate = useCallback((from: number, to: number, steps: number) => {
+    // With reduced motion the move is shown done, without playing it.
+    if (window.matchMedia("(prefers-reduced-motion: reduce)").matches) {
+      setRun(null);
+      setF(to);
+      return;
+    }
     setF(from);
     setRun({ from, to, ms: 300 + 1300 * Math.abs(to - from) * Math.max(1, steps) });
   }, []);
@@ -108,7 +132,15 @@ export function TransformsTool() {
   const [mirrorX, setMirrorX] = useState(8);
   const [waterY, setWaterY] = useState(3);
   const [pivot, setPivot] = useState<Pt>([8, 4]);
-  const [deg, setDeg] = useState(90);
+  // Turns add up: two clicks of 90° clockwise make 180°. `turns` is what was clicked.
+  const [deg, setDegState] = useState(90);
+  // The latest total, so quick clicks in a row each add to the one before.
+  const degRef = useRef(90);
+  const setDeg = (d: number) => {
+    degRef.current = d;
+    setDegState(d);
+  };
+  const [turns, setTurns] = useState<number[]>([90]);
   const [shift, setShift] = useState<Pt>([5, 1]);
   const [links, setLinks] = useState(true);
 
@@ -121,7 +153,22 @@ export function TransformsTool() {
           ? { kind: "rotate", deg, about: pivot }
           : { kind: "shift", by: shift };
   const image = figure.cells.length ? moveFigure(figure, exploreOp) : null;
-  const offBoard = image?.cells.some(([x, y]) => x < 0 || y < 0 || x > W || y > H);
+  // The board grows to hold the figure, its image and everything in between
+  // (a turn swings round the turning point), so nothing leaves the view.
+  const fit = figure.cells.length ? rectAround([figure, ...motionStates(figure, [exploreOp])], kind === "rotate" ? [pivot] : [], 1) : BOARD;
+  const exploreGrid: Rect = { x0: Math.min(BOARD.x0, fit.x0), y0: Math.min(BOARD.y0, fit.y0), x1: Math.max(BOARD.x1, fit.x1), y1: Math.max(BOARD.y1, fit.y1) };
+  const offGrid = kind === "rotate" && deg % 90 !== 0;
+
+  /** Turn by one more step (cw positive); the copy turns on from where it was. */
+  const turnBy = (step: number) => {
+    const prev = degRef.current;
+    const next = addTurn(prev, step);
+    setTurns((ts) => [...ts, step]);
+    setDeg(next);
+    // Carry on from the last picture when the turn only grows the same way.
+    const from = next !== 0 && Math.sign(prev) === Math.sign(next) && Math.abs(prev) < Math.abs(next) ? prev / next : 0;
+    animate(from, 1, Math.max(1, Math.abs(next) / 90));
+  };
 
   const tapCell = (i: number, j: number) => {
     const c: Pt = [i + 0.5, j + 0.5];
@@ -263,7 +310,7 @@ export function TransformsTool() {
         given={[exploreOp]}
         links={links}
         count={kind === "shift" && links && image ? { from: countFrom(figure), legs: shiftLegs(shift).map((o) => (o.kind === "shift" ? o.by : ([0, 0] as Pt))) } : undefined}
-        grid={BOARD}
+        grid={exploreGrid}
         onCell={tapCell}
         imageName="transforms"
         label="صفحه شطرنجی؛ روی خانه‌ها بزن"
@@ -404,30 +451,91 @@ export function TransformsTool() {
             </div>
 
             {kind === "mirror" && (
-              <Stepper label={`آینه روی خط ${fa(mirrorX)}`} onLess={() => setMirrorX((x) => Math.max(1, x - 1))} onMore={() => setMirrorX((x) => Math.min(W - 1, x + 1))} less="→ چپ" more="راست ←" />
+              <SideStepper label={`آینه روی خط ${fa(mirrorX)}`} what="آینه" onLeft={() => setMirrorX((x) => Math.max(1, x - 1))} onRight={() => setMirrorX((x) => Math.min(W - 1, x + 1))} />
             )}
-            {kind === "water" && <Stepper label={`لب آب روی خط ${fa(waterY)}`} onLess={() => setWaterY((y) => Math.max(1, y - 1))} onMore={() => setWaterY((y) => Math.min(H - 1, y + 1))} less="↓ پایین" more="بالا ↑" />}
+            {kind === "water" && <UpDownStepper label={`لب آب روی خط ${fa(waterY)}`} what="لب آب" onDown={() => setWaterY((y) => Math.max(1, y - 1))} onUp={() => setWaterY((y) => Math.min(H - 1, y + 1))} />}
             {kind === "rotate" && (
               <>
-                <div className={styles.chipsRow} role="radiogroup" aria-label="زاویه">
-                  {[
-                    [90, "۹۰° ↻"],
-                    [180, "۱۸۰°"],
-                    [-90, "۹۰° ↺"],
-                  ].map(([d, label]) => (
-                    <button key={d} role="radio" aria-checked={deg === d} onClick={() => { setDeg(d as number); animate(0, 1, 1); }}>
-                      {label}
-                    </button>
-                  ))}
+                <p className={styles.note}>هر دکمه، شکل را از همان‌جا که هست باز هم می‌چرخاند؛ چرخش‌ها روی هم جمع می‌شوند.</p>
+                {([true, false] as const).map((cw) => (
+                  <div key={String(cw)} className={ts.turnRow}>
+                    <span className={ts.turnHead}>
+                      <TurnIcon cw={cw} /> {cw ? "ساعتگرد (مثل عقربه ساعت)" : "پادساعتگرد (خلاف عقربه ساعت)"}
+                    </span>
+                    <div className={styles.row}>
+                      {TURN_STEPS.map((a) => (
+                        <button key={a} className={styles.clear} onClick={() => turnBy(cw ? a : -a)} aria-label={`${fa(a)} درجه دیگر ${cw ? "ساعتگرد" : "پادساعتگرد"} بچرخان`}>
+                          {fa(a)}°
+                        </button>
+                      ))}
+                    </div>
+                  </div>
+                ))}
+                <div className={`${styles.status} ${styles.info}`} role="status" aria-live="polite">
+                  <strong>
+                    چرخش کل: {turnWords(deg)} {deg !== 0 && <TurnIcon cw={deg > 0} size={22} />}
+                  </strong>
+                  {turns.length > 1 && (
+                    <div className={ts.turnSum}>
+                      {turns.length > 5 && "… + "}
+                      {turns.slice(-5).map((t, i) => (
+                        <span key={i}>
+                          {i > 0 && " + "}
+                          {fa(Math.abs(t))}° {t > 0 ? "ساعتگرد" : "پادساعتگرد"}
+                        </span>
+                      ))}
+                    </div>
+                  )}
+                  {turns.reduce((a, b) => a + b, 0) !== deg && <div>هر دور کامل (۳۶۰ درجه) شکل را سر جایش برمی‌گرداند، برای همین کنار گذاشته شد.</div>}
+                  <div>{turnMeaning(deg)}</div>
                 </div>
-                <Stepper label="نقطه چرخش (قرمز)" onLess={() => setPivot(([x, y]) => [Math.max(0, x - 1), y])} onMore={() => setPivot(([x, y]) => [Math.min(W, x + 1), y])} less="→" more="←" />
-                <Stepper label="" onLess={() => setPivot(([x, y]) => [x, Math.max(0, y - 1)])} onMore={() => setPivot(([x, y]) => [x, Math.min(H, y + 1)])} less="↓" more="↑" />
+                <label className={ts.turnSlider}>
+                  <span>زاویه دلخواه: {turnWords(deg)}</span>
+                  <input
+                    type="range"
+                    min={-360}
+                    max={360}
+                    step={5}
+                    value={deg}
+                    onChange={(e) => {
+                      const d = Number(e.target.value);
+                      setDeg(d);
+                      setTurns([d]);
+                      setRun(null);
+                      setF(1);
+                    }}
+                    aria-label="زاویه چرخش؛ راست ساعتگرد، چپ پادساعتگرد"
+                    aria-valuetext={turnWords(deg)}
+                  />
+                  <span className={ts.turnEnds} aria-hidden="true">
+                    <span>
+                      <TurnIcon cw={false} size={20} /> پادساعتگرد
+                    </span>
+                    <span>
+                      ساعتگرد <TurnIcon cw size={20} />
+                    </span>
+                  </span>
+                </label>
+                <button
+                  className={styles.clear}
+                  disabled={deg === 0}
+                  onClick={() => {
+                    setDeg(0);
+                    setTurns([]);
+                    setRun(null);
+                    setF(1);
+                  }}
+                >
+                  چرخش را صفر کن
+                </button>
+                <SideStepper label="نقطه قرمز" what="نقطه چرخش" onLeft={() => setPivot(([x, y]) => [Math.max(0, x - 1), y])} onRight={() => setPivot(([x, y]) => [Math.min(W, x + 1), y])} />
+                <UpDownStepper label="نقطه قرمز" what="نقطه چرخش" onDown={() => setPivot(([x, y]) => [x, Math.max(0, y - 1)])} onUp={() => setPivot(([x, y]) => [x, Math.min(H, y + 1)])} />
               </>
             )}
             {kind === "shift" && (
               <>
-                <Stepper label={`افقی: ${fa(Math.abs(shift[0]))} خانه ${shift[0] >= 0 ? "به راست" : "به چپ"}`} onLess={() => setShift(([x, y]) => [x - 1, y])} onMore={() => setShift(([x, y]) => [x + 1, y])} less="→" more="←" />
-                <Stepper label={`عمودی: ${fa(Math.abs(shift[1]))} خانه ${shift[1] >= 0 ? "به بالا" : "به پایین"}`} onLess={() => setShift(([x, y]) => [x, y - 1])} onMore={() => setShift(([x, y]) => [x, y + 1])} less="↓" more="↑" />
+                <SideStepper label={`افقی: ${fa(Math.abs(shift[0]))} خانه ${shift[0] >= 0 ? "به راست" : "به چپ"}`} what="انتقال" onLeft={() => setShift(([x, y]) => [x - 1, y])} onRight={() => setShift(([x, y]) => [x + 1, y])} />
+                <UpDownStepper label={`عمودی: ${fa(Math.abs(shift[1]))} خانه ${shift[1] >= 0 ? "به بالا" : "به پایین"}`} what="انتقال" onDown={() => setShift(([x, y]) => [x, y - 1])} onUp={() => setShift(([x, y]) => [x, y + 1])} />
               </>
             )}
 
@@ -437,13 +545,18 @@ export function TransformsTool() {
                 {links ? "خط‌چین‌ها: روشن" : "خط‌چین‌ها: خاموش"}
               </button>
             </div>
-            <p className={styles.note}>شکل زرد، تصویرش آبیِ راه‌راه. «▶» را بزن تا تبدیل آهسته انجام شود.</p>
-            {offBoard && <p className={`${styles.status} ${styles.warn}`}>تصویر از صفحه بیرون زده؛ خط یا نقطه را جابه‌جا کن.</p>}
+            <p className={styles.note}>{EXPLORE_NOTE[kind]}</p>
+            <p className={styles.note}>شکل تو زرد و توپر است؛ تصویرش آبی و راه‌راه. «▶» را بزن تا تبدیل آهسته انجام شود. اگر تصویر دور برود، صفحه خودش بزرگ‌تر می‌شود.</p>
+            {offGrid && <p className={`${styles.status} ${styles.warn}`}>با این زاویه تصویر کج است؛ برای «تصویر را شکل اصلی کن» زاویه را مضربی از ۹۰ بگذار.</p>}
             <button
               className={styles.clear}
-              disabled={!image || offBoard}
+              disabled={!image || offGrid}
               onClick={() => {
                 if (image) setFigure(image);
+                if (kind === "rotate") {
+                  setDeg(90);
+                  setTurns([90]);
+                }
                 setF(0);
               }}
             >
@@ -465,7 +578,7 @@ export function TransformsTool() {
                     animate(0, 1, c.key === "shift" ? shiftLegs(SHOW_SLIDE).length : c.moves.length);
                   }}
                 >
-                  {c.key === "combo" && reversed ? "۹۰° ↻، بعد آینه" : c.label}
+                  {c.key === "combo" && reversed ? "۹۰° ساعتگرد، بعد آینه" : c.label} {c.turn && <TurnIcon cw={c.turn === "cw"} size={22} />}
                 </button>
               ))}
             </div>
@@ -521,15 +634,31 @@ export function TransformsTool() {
   );
 }
 
-function Stepper({ label, less, more, onLess, onMore }: { label: string; less: string; more: string; onLess: () => void; onMore: () => void }) {
+/** Left and right buttons, laid out left and right on the screen whatever the page direction. */
+function SideStepper({ label, what, onLeft, onRight }: { label: string; what: string; onLeft: () => void; onRight: () => void }) {
   return (
-    <div className={styles.row}>
-      <button className={styles.clear} onClick={onLess}>
-        {less}
+    <div className={styles.row} style={{ flexDirection: "row-reverse" }}>
+      {/* row-reverse in a right-to-left page puts the first button on the left. */}
+      <button className={styles.clear} onClick={onLeft} aria-label={`${what} یک خانه به چپ`}>
+        چپ ←
       </button>
       {label && <span className={styles.stepperLabel}>{label}</span>}
-      <button className={styles.clear} onClick={onMore}>
-        {more}
+      <button className={styles.clear} onClick={onRight} aria-label={`${what} یک خانه به راست`}>
+        → راست
+      </button>
+    </div>
+  );
+}
+
+function UpDownStepper({ label, what, onUp, onDown }: { label: string; what: string; onUp: () => void; onDown: () => void }) {
+  return (
+    <div className={styles.row}>
+      <button className={styles.clear} onClick={onUp} aria-label={`${what} یک خانه بالا`}>
+        ↑ بالا
+      </button>
+      {label && <span className={styles.stepperLabel}>{label}</span>}
+      <button className={styles.clear} onClick={onDown} aria-label={`${what} یک خانه پایین`}>
+        ↓ پایین
       </button>
     </div>
   );

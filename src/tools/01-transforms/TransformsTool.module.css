@@ -1,0 +1,47 @@
+/* Turn controls of "build it yourself": rows of turn buttons and the total. */
+
+.turnRow {
+  margin: 8px 0;
+}
+
+.turnHead {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin-bottom: 6px;
+  font-weight: 700;
+}
+
+.turnSum {
+  margin-top: 4px;
+  font-size: 0.85rem;
+}
+
+.turnSlider {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  margin: 10px 0;
+  font-weight: 700;
+}
+
+.turnSlider input {
+  width: 100%;
+  min-height: 48px;
+  /* The angle grows to the right (clockwise) even on a right-to-left page. */
+  direction: ltr;
+}
+
+.turnEnds {
+  display: flex;
+  flex-direction: row-reverse;
+  justify-content: space-between;
+  font-size: 0.8rem;
+  font-weight: 400;
+}
+
+@media print {
+  .turnSlider {
+    display: none;
+  }
+}
