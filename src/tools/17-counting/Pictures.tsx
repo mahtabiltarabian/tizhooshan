@@ -518,7 +518,7 @@ export function CasesG({ q, count }: { q: CountingQuestion; count: number }) {
   return (
     <g>
       <Tx x={8} y={0.42} size={0.36} rtl>
-        {marks ? `همه حالت‌ها ${fa(N)} · ${q.type === "probability" ? "حالت‌های خوب" : "با شرط"} ${fa(kept)} (✓)` : `همه حالت‌ها: ${fa(N)}`}
+        {marks ? `همه حالت‌ها ${fa(N)}؛ ${q.type === "probability" ? "حالت‌های خوب" : "با شرط"} ${fa(kept)} (✓)` : `همه حالت‌ها: ${fa(N)}`}
       </Tx>
       {all.map((c, i) => {
         if (c.ok) num++;

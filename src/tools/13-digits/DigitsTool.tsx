@@ -659,7 +659,7 @@ export function DigitsTool() {
             </button>
             {stickMsg && <p className={`${styles.status} ${styles.warn}`}>{stickMsg}</p>}
             <p className={`${styles.status} ${readEquation(puzzle.lens, sticksNow)?.holds ? styles.good : styles.info}`}>
-              {caption} · جابه‌جایی‌ها: {fa(stickDiff(puzzle.start, sticksNow).removed)}
+              {caption}؛ جابه‌جایی‌ها: {fa(stickDiff(puzzle.start, sticksNow).removed)}
             </p>
             <p className={styles.note}>
               معما: {equationFa(puzzle, puzzle.start)} — با {fa(puzzle.moves)} جابه‌جایی درست می‌شود. راه‌حل را در «نشانم بده» ببین.

@@ -379,8 +379,8 @@ export function CountingTool() {
               <span className={own.counter}>
                 {distinct === total ? "✓ " : ""}پیدا شده: {fa(distinct)} از {showTotal || distinct === total ? fa(total) : "؟"}
               </span>
-              {distinct === total && " · همه را پیدا کردی!"}
-              {found.length > distinct && ` · ${fa(found.length - distinct)} تکراری`}
+              {distinct === total && "؛ همه را پیدا کردی!"}
+              {found.length > distinct && `؛ ${fa(found.length - distinct)} تکراری`}
             </p>
             <div className={styles.row}>
               <button className={styles.toggle} aria-pressed={showTotal} onClick={() => setShowTotal(!showTotal)}>
@@ -449,8 +449,8 @@ export function CountingTool() {
               <span className={own.counter}>
                 {gridDistinct === gridTotal ? "✓ " : ""}پیدا شده: {fa(gridDistinct)} از {showTotal || gridDistinct === gridTotal ? fa(gridTotal) : "؟"}
               </span>
-              {gridDistinct === gridTotal && " · همه را پیدا کردی!"}
-              {atEnd && gridDistinct < gridTotal && " · به «ب» رسیدی؛ «مسیر تازه» را بزن"}
+              {gridDistinct === gridTotal && "؛ همه را پیدا کردی!"}
+              {atEnd && gridDistinct < gridTotal && "؛ به «ب» رسیدی؛ «مسیر تازه» را بزن"}
             </p>
             <div className={styles.row}>
               <button className={styles.toggle} aria-pressed={showTotal} onClick={() => setShowTotal(!showTotal)}>

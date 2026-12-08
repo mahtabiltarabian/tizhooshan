@@ -299,7 +299,7 @@ function TermsBoard({ q, step, total }: { q: ParityQuestion; step: number; total
   const lone = terms.map((t, i) => (t.odd ? loneAt(xs[i], y, w, t.value) : null)).filter((p): p is [number, number] => p !== null);
   const product = q.op === 2 && rule;
   const verdict =
-    q.ask === "oddSum" ? `جمع ${fa(q.nums[0])} عدد فرد: ${q.nums[0] % 2 ? "فرد" : "زوج"} · ${fa(q.target)}: ${q.target % 2 ? "فرد" : "زوج"} ← ${q.answer === YES ? "✓ ممکن است" : "✗ ممکن نیست"}` : `حاصل: ${q.answer === 1 ? "زوج" : "فرد"}`;
+    q.ask === "oddSum" ? `جمع ${fa(q.nums[0])} عدد فرد: ${q.nums[0] % 2 ? "فرد" : "زوج"}؛ ${fa(q.target)}: ${q.target % 2 ? "فرد" : "زوج"} ← ${q.answer === YES ? "✓ ممکن است" : "✗ ممکن نیست"}` : `حاصل: ${q.answer === 1 ? "زوج" : "فرد"}`;
   return (
     <Board view={VIEW} imageName="odd-even" label="نقطه‌های جفت و تنها">
       <T x={8} y={0.6} size={0.44}>
@@ -511,7 +511,7 @@ function DominoBoard({ q, step, total }: { q: ParityQuestion; step: number; tota
       )}
       {dots && (
         <T x={13.6} y={2.8} size={0.32}>
-          {`نقطه‌دار: ${fa((a * b) / 2 - 2)} · بی‌نقطه: ${fa((a * b) / 2)}`}
+          {`نقطه‌دار: ${fa((a * b) / 2 - 2)}؛ بی‌نقطه: ${fa((a * b) / 2)}`}
         </T>
       )}
       {dots && (
@@ -562,7 +562,7 @@ function CupsBoard({ q, step, total }: { q: ParityQuestion; step: number; total:
       ))}
       {step >= 2 && (
         <T x={8} y={3.4} size={0.32}>
-          {"دو بالا ← دو وارونه: ۲ تا کم · دو وارونه ← دو بالا: ۲ تا زیاد · یکی و یکی: بی‌تغییر"}
+          {"دو بالا ← دو وارونه: ۲ تا کم؛ دو وارونه ← دو بالا: ۲ تا زیاد؛ یکی و یکی: بی‌تغییر"}
         </T>
       )}
       {step >= 3 && (
