@@ -16,9 +16,10 @@ import { setClassroom as applyClassroom, useClassroom } from "@/toolkit/classroo
 import { TeacherGuideButton } from "@/toolkit/TeacherGuide";
 import { CUBE_NETS_ADAPTER } from "./adapter";
 import { CUBE_NETS_GUIDE } from "./guide";
-import { Stage } from "@/engine-3d/Stage";
+import { Stage, type Look } from "@/engine-3d/Stage";
 import { fa } from "@/tools/registry";
-import { FOLD_STEPS, FoldingNet } from "./FoldingNet";
+import { FOLD_STEPS, FoldingNet, NET_HEIGHT } from "./FoldingNet";
+import { FoldedCube } from "./FoldedCube";
 import { GRID, NetEditor } from "./NetEditor";
 import { NetThumb } from "./NetThumb";
 import styles from "@/toolkit/ToolLayout.module.css";
@@ -41,6 +42,16 @@ const NO_LABELS: string[] = [];
 type RollQuestion = Extract<DiceQuestion, { type: "roll" }>;
 const rollExample = (seed: number) => makeDiceQuestion("roll", 2, seed) as RollQuestion;
 const PALE = Array(6).fill("#fffaf0");
+/** The net scene: camera aimed at the middle of the floating cube, from higher up. */
+const NET_TARGET: [number, number, number] = [0, NET_HEIGHT - 0.5, 0];
+const NET_CAMERA: [number, number, number] = [3.6, NET_HEIGHT + 4.6, 5.4];
+const NET_BOX: [number, number, number] = [2.1, 0.8, 2.1];
+const NET_LOOKS: [Look, string][] = [
+  ["corner", "گوشه"],
+  ["top", "از بالا"],
+  ["front", "از جلو"],
+  ["below", "از زیر"],
+];
 
 /** "x,y;x,y;..." from a link into up to 6 distinct cells on the grid, or null. */
 function parseShape(text: string | null): Cell[] | null {
@@ -91,6 +102,12 @@ export function CubeNetsTool() {
   const [mode, setMode] = useState<Mode>("explore");
   const [t, setT] = useState(0);
   const [classroom, setClassroom] = useClassroom();
+  const [look, setLook] = useState<Look | null>(null);
+  const [lookNonce, setLookNonce] = useState(0);
+  const flyTo = (l: Look) => {
+    setLook(l);
+    setLookNonce((n) => n + 1);
+  };
 
   // Explore mode. Discoveries live only in memory: nothing about the child is stored.
   const [drawn, setDrawn] = useState<Cell[]>([]);
@@ -392,7 +409,14 @@ export function CubeNetsTool() {
       </header>
 
       <section className={styles.stageWrap} aria-label="صحنه سه‌بعدی">
-        <Stage imageName="cube-net">
+        {/* The die and the net each get their own stage: the net floats higher and may be seen from below. */}
+        <Stage
+          key={diePath ? "die" : "net"}
+          imageName="cube-net"
+          {...(diePath
+            ? {}
+            : { camera: NET_CAMERA, target: NET_TARGET, below: true, fitBox: NET_BOX, look, lookNonce })}
+        >
           {diePath ? (
             <DieScene start={diePath.start} path={diePath.path} from={diePath.from} w={diePath.w} d={diePath.d} progress={roller.p} showPath={diePath.showPath} />
           ) : (
@@ -477,9 +501,24 @@ export function CubeNetsTool() {
             <button onClick={() => setT(0)}>باز کن</button>
           </div>
         )}
+        {!diePath && !stageLocked && (
+          <>
+            <div className={styles.viewButtons} role="group" aria-label="دیدن مکعب از یک طرف">
+              {NET_LOOKS.map(([l, name]) => (
+                <button key={l} onClick={() => flyTo(l)}>
+                  {name}
+                </button>
+              ))}
+            </div>
+            <p className={styles.note}>
+              وجه وسط بالا می‌ماند و بقیه وجه‌ها رو به پایین تا می‌شوند. مکعب در هوا ساخته می‌شود؛ صحنه را از هر طرف، حتی از زیر، بچرخان یا «از زیر» را بزن تا وجه پایینی را ببینی.
+            </p>
+          </>
+        )}
       </section>
 
       <aside className={styles.side}>
+        {!diePath && mode !== "try" && t >= 1 && <FoldedCube cells={cells} labels={labels} colors={colors} />}
         {mode !== "try" && (
           <div className={styles.row} role="group" aria-label="گسترده یا تاس">
             {(["net", "dice"] as Part[]).map((pt) => {
@@ -555,6 +594,9 @@ export function CubeNetsTool() {
         ) : mode === "explore" ? (
           <>
             <h2>شش مربع بچین</h2>
+            <p className={styles.note}>
+              گسترده یعنی مکعبی که آن را باز کرده‌ایم و صاف روی میز گذاشته‌ایم. شش مربع را ضلع به ضلع کنار هم بچین و «تا کن» را بزن ببینی مکعب می‌شود یا نه. ترفند: اگر چهار مربع در یک ردیف باشند، دو مربع دیگر باید دو طرفِ آن ردیف باشند، نه هر دو یک طرف.
+            </p>
             <NetEditor cells={drawn} labels={labels} marked={marked} onToggle={toggle} />
             <p className={`${styles.status} ${styles[info.tone]}`} role="status" aria-live="polite">
               {info.tone === "good" && "✓ "}
@@ -631,10 +673,16 @@ export function CubeNetsTool() {
 
             <div className={styles.rules}>
               <p>
-                <strong>قانون ۱:</strong> دو وجه که ضلع مشترک دارند هیچ‌وقت روبروی هم نیستند.
+                <strong>«روبروی هم» یعنی چه؟</strong> وقتی مکعب بسته شد، دو وجهی که پشت به پشت‌اند، مثل کف و سقف اتاق. هر وجه دقیقاً یک وجه روبرو دارد، پس هر مکعب سه جفت روبرو دارد.
               </p>
               <p>
-                <strong>قانون ۲:</strong> دو وجه در یک ردیف که یک خانه بینشان فاصله است، روبروی هم هستند.
+                <strong>قانون ۱:</strong> دو وجه که ضلع مشترک دارند (کنار هم چسبیده‌اند) هیچ‌وقت روبروی هم نیستند؛ بعد از تا کردن، کنار هم می‌مانند.
+              </p>
+              <p>
+                <strong>قانون ۲:</strong> در یک ردیفِ صاف از سه مربع، دو مربعِ سرِ ردیف روبروی هم‌اند. یعنی دو وجه در یک ردیف که یک خانه بینشان فاصله است.
+              </p>
+              <p>
+                <strong>ترفند:</strong> انگشتت را روی یک مربع بگذار، یکی بپر و روی مربع بعدی در همان ردیف بگذار: آن دو روبروی هم‌اند. اگر ردیفی نبود، «▶» را بزن و در پایان، پنل «بعد از تا کردن» را نگاه کن.
               </p>
             </div>
 

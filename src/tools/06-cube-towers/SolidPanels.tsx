@@ -47,7 +47,9 @@ export function SolidExplorePanel({ index, onIndex, marked, onMarked }: ExploreP
     <>
       <h2>یک جسم انتخاب کن</h2>
       <SolidPicker index={index} onIndex={onIndex} />
-      <p className={styles.note}>جسم را با انگشت بچرخان. هر بخش را روشن کن تا روی جسم شماره بخورد؛ شماره‌ها از پشت جسم هم دیده می‌شوند.</p>
+      <p className={styles.note}>
+        جسم را با انگشت یا ماوس بچرخان؛ می‌توانی زیرش را هم ببینی (یا «از زیر» را زیر صحنه بزن). هر بخش را روشن کن تا روی جسم شماره بخورد؛ شماره‌ها از پشت جسم هم دیده می‌شوند.
+      </p>
       <ul className={styles.paintList}>
         {PARTS.map((p) => (
           <li key={p}>
@@ -65,6 +67,19 @@ export function SolidExplorePanel({ index, onIndex, marked, onMarked }: ExploreP
         ))}
       </ul>
       <EulerLine solid={solid} />
+      <div className={styles.rules}>
+        <p>
+          <strong>دسته‌دسته بشمار:</strong> تک‌تک شمردن آسان قاطی می‌شود. بخش‌ها را دسته کن:
+        </p>
+        {PARTS.map((p) => (
+          <p key={p}>
+            {PART_PLURAL[p]}: {breakdown(solid, p)}
+          </p>
+        ))}
+        <p>
+          <strong>ترفند:</strong> {solid.family === "prism" ? "منشور دو قاعده مثل هم دارد (بالا و پایین). هر چیزِ قاعده دو بار هست، و بین دو قاعده یال‌های کناری ایستاده‌اند." : "هرم یک قاعده دارد و یک سر. از هر رأسِ قاعده یک یال به سر هرم می‌رود."}
+        </p>
+      </div>
     </>
   );
 }
