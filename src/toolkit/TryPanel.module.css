@@ -14,7 +14,7 @@
 
 .chips button {
   flex: 1;
-  min-height: 38px;
+  min-height: var(--tap);
   padding: 0 6px;
   border: none;
   border-radius: 9px;
@@ -40,7 +40,7 @@
 }
 
 .types button {
-  min-height: 40px;
+  min-height: var(--tap);
   padding: 2px 4px;
   border: none;
   border-radius: 9px;
