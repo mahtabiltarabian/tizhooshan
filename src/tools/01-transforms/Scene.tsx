@@ -28,6 +28,25 @@ export function rectAround(figs: Figure[], pts: Pt[] = [], pad = 1): Rect {
   return { x0: Math.floor(Math.min(...xs)) - pad, y0: Math.floor(Math.min(...ys)) - pad, x1: Math.ceil(Math.max(...xs)) + pad, y1: Math.ceil(Math.max(...ys)) + pad };
 }
 
+/**
+ * Where the figure goes while the moves are played, not only where it ends:
+ * a turn swings cells round the turning point, so a few in-between pictures
+ * are taken for each move. Used to fit the board around the whole motion.
+ */
+export function motionStates(figure: Figure, ops: Op[], samples = 8): Figure[] {
+  const out: Figure[] = [];
+  let cur = figure;
+  for (const op of ops) {
+    if (op.kind === "rotate") {
+      const n = Math.max(2, Math.ceil((Math.abs(op.deg) / 360) * samples * 4));
+      for (let k = 1; k < n; k++) out.push(moveFigure(cur, { ...op, deg: (op.deg * k) / n }));
+    }
+    cur = moveFigure(cur, op);
+    out.push(cur);
+  }
+  return out;
+}
+
 /** How a reflection line is drawn: upright lines are mirrors, level ones water. */
 const lineLook = (op: Extract<Op, { kind: "reflect" }>, plain: boolean) => (plain ? "plain" : op.line.kind === "v" ? "mirror" : op.line.kind === "h" ? "water" : "plain");
 
@@ -72,7 +91,7 @@ export function TransformScene(p: SceneProps) {
   const pivots = [...(p.given ?? []), ...p.ops].filter((o) => o.kind === "rotate").map((o) => (o as Extract<Op, { kind: "rotate" }>).about);
   const grid =
     p.grid ??
-    rectAround([...states, ...(p.others ?? []), ...(p.images ?? [])], [...pivots, ...(p.blanks ?? []).flatMap((b): Pt[] => [[b.x0, b.y0], [b.x1, b.y1]])]);
+    rectAround([...states, ...motionStates(p.figure, p.ops), ...(p.others ?? []), ...(p.images ?? [])], [...pivots, ...(p.blanks ?? []).flatMap((b): Pt[] => [[b.x0, b.y0], [b.x1, b.y1]])]);
   // A water line wants some water under it.
   const box = { ...grid };
   const view: [number, number, number, number] = [box.x0 - 0.3, -box.y1 - 0.3, box.x1 - box.x0 + 0.6, box.y1 - box.y0 + 0.6];
@@ -148,7 +167,7 @@ export function TransformScene(p: SceneProps) {
       {p.count && <CountPathG from={p.count.from} legs={p.count.legs} />}
 
       {/* Turning points on top, so a turning copy does not hide them. */}
-      {shownOps.map((o, i) => o.kind === "rotate" && <PivotG key={`p${i}`} at={o.about} deg={o.deg} />)}
+      {shownOps.map((o, i) => o.kind === "rotate" && <PivotG key={`p${i}`} at={o.about} deg={o.deg || undefined} />)}
 
       {/* Step numbers under each finished image of a chain. */}
       {p.copy &&

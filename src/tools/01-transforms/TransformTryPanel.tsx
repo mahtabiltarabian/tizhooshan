@@ -154,7 +154,7 @@ export function transformPrompt(q: TransformQuestion, paper = false): string {
     case "water":
       return "شکل لب آب است. تصویرش در آب کدام است؟";
     case "rotate":
-      return `اگر شکل ${MOVE_NAME[q.moves[0]].replace(/ [↻↺]/, "")} بچرخد، کدام می‌شود؟`;
+      return `اگر شکل ${MOVE_NAME[q.moves[0]]} بچرخد، کدام می‌شود؟`;
     case "combo":
       return `شکل اول ${q.moves.map((m) => MOVE_STEP[m]).join("، بعد ")}. در آخر کدام می‌شود؟`;
     case "sequence":
