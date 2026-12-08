@@ -184,7 +184,7 @@ export function Stage({
         <CameraRig look={look} nonce={lookNonce} controls={controls} home={camera} />
       </Canvas>
 
-      <AnnotationLayer tool={tool} color={color} items={notes} onAdd={(a) => setNotes((n) => [...n, a])} />
+      <AnnotationLayer tool={tool} color={color} items={notes} onAdd={(a) => setNotes((n) => [...n, a])} onChange={setNotes} />
 
       <Toolbar
         tool={tool}

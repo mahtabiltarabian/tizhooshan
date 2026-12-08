@@ -2,6 +2,7 @@ import Link from "next/link";
 import { AREA_LABEL, TOOLS, fa } from "@/tools/registry";
 import { OfflineStatus } from "./OfflineSupport";
 import { ProfilesBar } from "./ProfilesBar";
+import { RoleSwitch } from "./RoleSwitch";
 import { AREA_INK, ToolPicture } from "./ToolPicture";
 import styles from "./page.module.css";
 
@@ -21,11 +22,7 @@ export default function Home() {
           </span>
           <span className={styles.go}>شروع</span>
         </Link>
-        {process.env.NEXT_PUBLIC_API_URL && (
-          <p>
-            معلم هستید؟ <Link href="/panel/">پنل معلم</Link>
-          </p>
-        )}
+        <RoleSwitch panel={!!process.env.NEXT_PUBLIC_API_URL} />
       </header>
 
       <h2 className={styles.section}>ابزارها</h2>

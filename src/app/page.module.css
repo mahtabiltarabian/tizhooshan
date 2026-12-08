@@ -358,3 +358,41 @@
     display: none;
   }
 }
+
+/* Who uses this device: student or teacher. */
+.role {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 12px;
+  margin: 0 0 24px;
+  color: var(--ink-soft);
+  font-size: 0.92rem;
+}
+
+.roleButtons {
+  display: inline-flex;
+  padding: 3px;
+  border-radius: 12px;
+  background: var(--surface);
+  border: 1px solid var(--line);
+}
+
+.roleButtons button {
+  min-height: 40px;
+  padding: 0 16px;
+  border: 0;
+  border-radius: 9px;
+  background: transparent;
+  color: var(--ink);
+  font-weight: 700;
+}
+
+.roleButtons button[aria-checked="true"] {
+  background: var(--accent);
+  color: #fff;
+}
+
+.roleNote a {
+  margin-inline-start: 4px;
+}

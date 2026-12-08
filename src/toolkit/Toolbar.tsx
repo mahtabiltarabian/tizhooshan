@@ -1,6 +1,6 @@
 "use client";
 
-import { PEN_COLORS, type DrawTool } from "./AnnotationLayer";
+import { PEN_COLORS, PEN_SWATCHES, type DrawTool } from "./AnnotationLayer";
 import styles from "./Toolbar.module.css";
 
 interface ToolbarProps {
@@ -31,16 +31,29 @@ export function Toolbar(p: ToolbarProps) {
       </button>
       {p.tool !== "none" && (
         <div className={styles.colors} role="radiogroup" aria-label="رنگ قلم">
-          {PEN_COLORS.map((c, i) => (
+          {PEN_SWATCHES.map((c) => (
             <button
-              key={c}
+              key={c.color}
               role="radio"
-              aria-checked={p.color === c}
-              aria-label={["قرمز", "آبی", "سیاه"][i]}
-              style={{ background: c }}
-              onClick={() => p.onColor(c)}
+              aria-checked={p.color === c.color}
+              aria-label={c.name}
+              title={c.name}
+              style={{ background: c.color }}
+              onClick={() => p.onColor(c.color)}
             />
           ))}
+          <label
+            className={`${styles.picker} ${PEN_COLORS.includes(p.color) ? "" : styles.custom}`}
+            title="رنگ دلخواه"
+          >
+            <input
+              type="color"
+              value={p.color}
+              aria-label="رنگ دلخواه"
+              onChange={(e) => p.onColor(e.target.value)}
+            />
+            <span aria-hidden>+</span>
+          </label>
         </div>
       )}
       <button onClick={p.onUndo} disabled={!p.canUndo} title="واگرد">

@@ -154,7 +154,7 @@ export function Board({ view, children, imageName = "tizhooshan", label }: Board
         <g ref={content}>{children}</g>
       </svg>
 
-      <AnnotationLayer tool={tool} color={color} items={notes} onAdd={(a) => setNotes((n) => [...n, a])} />
+      <AnnotationLayer tool={tool} color={color} items={notes} onAdd={(a) => setNotes((n) => [...n, a])} onChange={setNotes} />
 
       <Toolbar
         tool={tool}

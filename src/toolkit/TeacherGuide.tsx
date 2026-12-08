@@ -6,6 +6,7 @@
 // scenes that open the tool on one exact example.
 
 import { useRef, useState } from "react";
+import { useRole } from "./role";
 import styles from "./TeacherGuide.module.css";
 
 /** One hand-picked scene: a link that opens the tool on one exact example. */
@@ -65,6 +66,9 @@ export function TeacherGuideButton({ guide, className }: { guide: GuideContent; 
   const dialog = useRef<HTMLDialogElement>(null);
   // The page is built only while open, so it costs nothing when a tool loads.
   const [open, setOpen] = useState(false);
+  // Only teachers see the teacher guide (the role is chosen on the main page).
+  const role = useRole();
+  if (role !== "teacher") return null;
   return (
     <>
       <button
