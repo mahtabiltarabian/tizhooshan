@@ -5,6 +5,7 @@
 //
 // Level 1 (one):      one exchange, many times over: 12 apples = ? pears.
 // Level 2 (chain):    two exchanges in a row: 1 melon = ? apples.
+// Level 3 also has a chain of three exchanges (all four goods).
 // Level 3 (leftover): only whole batches can be traded; at most how many of
 //                     the dearest can you get (something is left over)?
 //         (compare):  the chain against a seller's direct offer; the
@@ -151,6 +152,29 @@ function one(rng: Rng, level: Level, seed: number): ExchangeQuestion {
   }
 }
 
+/** Three exchanges in a row, through all four goods. */
+function longChain(rng: Rng, level: Level, seed: number): ExchangeQuestion {
+  for (;;) {
+    const rates = [rate(rng, 4), rate(rng, 4, rng() < 0.6), rate(rng, 4, rng() < 0.6)];
+    const down = rng() < 0.6;
+    const count = down ? 1 + randInt(rng, 2) : 2 + randInt(rng, 60);
+    const q: ExchangeQuestion = {
+      ...base(level, seed, "chain"),
+      goods: [0, 1, 2, 3],
+      rates,
+      order: shuffle(rng, [0, 1, 2]),
+      from: down ? 3 : 0,
+      to: down ? 0 : 3,
+      count,
+      answer: 0,
+    };
+    const path = pathCounts(q);
+    if (!path.every((c) => Number.isInteger(c) && c >= 1 && c <= 60)) continue;
+    if (path.slice(1).includes(count)) continue;
+    return { ...q, answer: path[3] };
+  }
+}
+
 function chain(rng: Rng, level: Level, seed: number): ExchangeQuestion {
   for (;;) {
     const r0 = rate(rng, 5);
@@ -233,7 +257,8 @@ export function makeExchangeQuestion(level: Level, seed: number): ExchangeQuesti
   const rng = mulberry32(seed * 17 + level * 307 + 3);
   if (level === 1) return one(rng, level, seed);
   if (level === 2) return chain(rng, level, seed);
-  return rng() < 0.5 ? leftover(rng, level, seed) : compare(rng, level, seed);
+  const v = randInt(rng, 3);
+  return v === 0 ? leftover(rng, level, seed) : v === 1 ? compare(rng, level, seed) : longChain(rng, level, seed);
 }
 
 /** Wrong answers with a known cause, in the order they are checked. */
@@ -250,18 +275,24 @@ export function exchangeSlips(q: ExchangeQuestion): ExchangeSlip[] {
       break;
     }
     case "chain": {
+      // Any number of links (two, or three at level 3).
       const dir = q.to > q.from ? 1 : -1;
-      const l1 = linkFactor(q, q.from, q.from + dir);
-      const l2 = linkFactor(q, q.from + dir, q.to);
-      const mid = (q.count * l1.mul) / l1.div;
-      add("skipLink", mid);
-      add("skipLink", (q.count * l2.mul) / l2.div);
-      add("inverted", (mid * l2.div) / l2.mul);
-      add("inverted", (((q.count * l1.div) / l1.mul) * l2.mul) / l2.div);
-      add("added", mid + l2.mul);
-      add("added", l1.mul + l2.mul);
-      add("perOne", mid * l2.mul);
-      add("perOne", q.count * l1.mul * l2.mul);
+      const m = Math.abs(q.to - q.from);
+      const links = Array.from({ length: m }, (_, j) => linkFactor(q, q.from + dir * j, q.from + dir * (j + 1)));
+      const path = pathCounts(q);
+      const run = (f: (j: number) => { mul: number; div: number } | null) => links.reduce((v, _, j) => {
+        const l = f(j);
+        return l ? (v * l.mul) / l.div : v;
+      }, q.count);
+      // Stopped at a good on the way, or left out one exchange.
+      for (let k = 1; k < m; k++) add("skipLink", path[k]);
+      for (let j = 0; j < m - 1; j++) add("skipLink", run((i) => (i === j ? null : links[i])));
+      // One exchange turned round (the last first).
+      for (let j = m - 1; j >= 0; j--) add("inverted", run((i) => (i === j ? { mul: links[i].div, div: links[i].mul } : links[i])));
+      add("added", path[m - 1] + links[m - 1].mul);
+      add("added", links.reduce((t, l) => t + l.mul, 0));
+      add("perOne", path[m - 1] * links[m - 1].mul);
+      add("perOne", links.reduce((t, l) => t * l.mul, q.count));
       break;
     }
     case "leftover": {

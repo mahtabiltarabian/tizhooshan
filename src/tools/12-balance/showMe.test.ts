@@ -34,8 +34,10 @@ describe("show me for «میانگین» and «مبادله»", () => {
           if (new Set(ids).size !== ids.length) throw fail("a block twice");
         }
         const last = fs[fs.length - 1];
-        const height = q.variant === "missing" ? q.a : q.variant === "join" ? q.b : q.answer;
-        if (!last.cols.every((c) => c.blocks.length === height)) throw fail("last frame is level at the answer");
+        const height = q.variant === "missing" ? q.a : q.variant === "join" || q.variant === "replace" ? q.b : q.answer;
+        // A swap leaves the one who went as an empty, crossed-out column.
+        if (!last.cols.filter((c) => !c.gone).every((c) => c.blocks.length === height)) throw fail("last frame is level at the answer");
+        if (q.variant === "replace" && !last.cols.some((c) => c.gone && c.blocks.length === 0)) throw fail("the leaver's column is empty");
         for (const text of [meanPrompt(q), meanHow(q), ...fs.map((f) => f.note)]) if (LATIN.test(text)) throw fail(`Latin letters or digits: ${text}`);
         for (const v of [q.answer, q.answer + 1, 1]) if (LATIN.test(meanFeedback(q, v).text)) throw fail("feedback digits");
       }

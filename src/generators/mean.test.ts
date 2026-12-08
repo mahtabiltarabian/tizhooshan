@@ -37,6 +37,9 @@ function fits(q: MeanQuestion): number[] {
       case "groups":
         ok = q.n * q.a + q.x * q.b === (q.n + q.x) * v;
         break;
+      case "replace":
+        ok = q.n * q.a - q.x + v === q.n * q.b;
+        break;
     }
     if (ok) out.push(v);
   }
@@ -93,6 +96,14 @@ describe("mean questions", () => {
           case "leave":
             ok(level === 3 && q.b === q.answer && q.b !== q.a && q.x !== q.a, "leave");
             break;
+          case "replace": {
+            ok(level === 3 && q.answer !== q.x && q.b !== q.a && q.names.length === 2 && q.names[0] !== q.names[1], "replace");
+            // The others without the leaver have a whole average, and with the newcomer all level to b.
+            const rest = (q.n * q.a - q.x) / (q.n - 1);
+            ok(Number.isInteger(rest) && rest >= 1, "others' average is whole");
+            ok(apply([...Array<number>(q.n - 1).fill(rest), q.answer], q.b).every((h) => h === q.b), "levels to the new average");
+            break;
+          }
           case "groups":
             ok(level === 3 && q.n !== q.x && q.a !== q.b && q.n + q.x <= 8, "groups of different sizes and averages");
             ok(q.answer * 2 !== q.a + q.b, "not the average of the averages");
@@ -100,7 +111,7 @@ describe("mean questions", () => {
             break;
         }
       }
-      if (level === 3) expect([...seen].sort()).toEqual(["groups", "join", "leave"]);
+      if (level === 3) expect([...seen].sort()).toEqual(["groups", "join", "leave", "replace"]);
     }, 240_000);
 
   it("names the usual slips", () => {

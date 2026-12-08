@@ -22,7 +22,7 @@ describe("number puzzles adapter", () => {
     expect(A.types).toEqual(NUMBER_PUZZLES_PRACTICE.types);
     expect(A.levels).toEqual(NUMBER_PUZZLES_PRACTICE.levels);
     expect(A.tags).toEqual(NUMBER_PUZZLES_PRACTICE.tags);
-    expect(A.version).toBe("number-puzzles@1");
+    expect(A.version).toBe("number-puzzles@2");
     expect(Object.fromEntries(A.types.map((t) => [t.key, t.label]))).toEqual(PUZZLE_TYPE_LABEL);
   });
 

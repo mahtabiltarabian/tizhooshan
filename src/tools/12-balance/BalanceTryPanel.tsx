@@ -2,8 +2,10 @@
 
 import { useState } from "react";
 import {
+  afterSuspects,
   balanceMistake,
   BLOCKS,
+  minWeighings,
   stagesOf,
   SYMBOLS,
   type BalanceQ,
@@ -31,10 +33,10 @@ export const BALANCE_TYPE_LABEL: Record<TryType, string> = {
 export const LEVEL_LABEL: Record<TryType, [string, string, string]> = {
   balance: ["۱ ترازو، ۱ شکل", "۲ ترازو، ۲ شکل", "۳ ترازو، ۳ شکل"],
   fill: ["۱ شکل", "۲ شکل", "۳ شکل"],
-  coin: ["تا ۹ سکه", "تا ۳۰ سکه", "تا ۱۲۰ سکه"],
-  age: ["جمع و تفاضل", "چند برابر", "چند سال بعد"],
-  mean: ["میانگین ۳ یا ۴ عدد", "عدد گمشده", "آمدن، رفتن، دو گروه"],
-  exchange: ["یک مبادله", "زنجیره‌ی دوتایی", "باقی‌مانده یا مقایسه"],
+  coin: ["تا ۹ سکه", "تا ۳۰ سکه، بعد از یک وزن‌کشی", "تا ۱۲۰ سکه، بعد از یک وزن‌کشی"],
+  age: ["جمع و تفاضل", "چند برابر، جمعِ چند سال بعد", "چند سال بعد یا پیش"],
+  mean: ["میانگین ۳ یا ۴ عدد", "عدد گمشده", "آمدن، رفتن، جابه‌جایی، دو گروه"],
+  exchange: ["یک مبادله", "زنجیره‌ی دوتایی", "باقی‌مانده، مقایسه یا زنجیره‌ی سه‌تایی"],
 };
 
 /** A number, or blocks on the empty pan (fill). */
@@ -56,6 +58,11 @@ export function balancePrompt(q: AnyQ, paper = false): string {
         ? `ترازوهای متعادل وزن شکل‌ها را می‌گویند. در کفه‌ی خالیِ ترازوی پرسش چند کیلو وزنه بگذاریم تا متعادل شود؟${paper ? "" : " وزنه‌ها را به کفه‌ی خالی بکش."}`
         : `ترازوهای متعادل را ببین. چند ${symName(q.fillWith)} در کفه‌ی خالی بگذاریم تا ترازوی پرسش متعادل شود؟${paper ? "" : ` ${glyph(q.fillWith)}ها را به کفه‌ی خالی بکش.`}`;
     case "coin":
+      if (q.variant === "after") {
+        const [lo] = afterSuspects(q);
+        const result = lo === 2 * q.k ? "ترازو متعادل ماند" : (lo === 0) === q.heavy ? "کفه‌ی چپ پایین رفت" : "کفه‌ی راست پایین رفت";
+        return `${fa(q.n)} سکه داریم؛ دقیقاً یکی تقلبی و از بقیه ${fakeWord(q.heavy)} است. در وزن‌کشی اول ${fa(q.k)} سکه در کفه‌ی چپ و ${fa(q.k)} سکه در کفه‌ی راست گذاشتیم و ${result}. حالا دست‌کم چند وزن‌کشی دیگر لازم است تا حتماً سکه‌ی تقلبی پیدا شود؟`;
+      }
       return q.variant === "min"
         ? `${fa(q.n)} سکه داریم؛ دقیقاً یکی تقلبی و از بقیه ${fakeWord(q.heavy)} است و بقیه هم‌وزن‌اند. با ترازوی دوکفه‌ای بدون وزنه، دست‌کم چند بار وزن‌کشی لازم است تا حتماً (حتی در بدترین حالت) سکه‌ی تقلبی پیدا شود؟`
         : `در میان چند سکه، دقیقاً یکی تقلبی و از بقیه ${fakeWord(q.heavy)} است. با ترازوی دوکفه‌ای بدون وزنه و فقط ${fa(q.k)} بار وزن‌کشی، حداکثر از میان چند سکه می‌توان حتماً سکه‌ی تقلبی را پیدا کرد؟`;
@@ -70,6 +77,12 @@ export function balancePrompt(q: AnyQ, paper = false): string {
           return `سن ${q.older} ${fa(q.times)} برابر سن ${q.younger} است و ${q.older} ${fa(q.old - q.young)} سال از ${q.younger} بزرگ‌تر است. ${who} چند سال دارد؟`;
         case "later":
           return `اکنون سن ${q.older} ${fa(q.times)} برابر سن ${q.younger} است. ${fa(q.years)} سال بعد، سن ${q.older} ${fa(q.laterTimes)} برابر سن ${q.younger} می‌شود. ${who} اکنون چند سال دارد؟`;
+        case "sumLater":
+          return `اکنون سن ${q.older} ${fa(q.times)} برابر سن ${q.younger} است. ${fa(q.years)} سال بعد، مجموع سن آن دو ${fa(q.old + q.young + 2 * q.years)} سال می‌شود. ${who} اکنون چند سال دارد؟`;
+        case "ago":
+          return `اکنون سن ${q.older} ${fa(q.times)} برابر سن ${q.younger} است. ${fa(q.years)} سال پیش، سن ${q.older} ${fa(q.laterTimes)} برابر سن ${q.younger} بود. ${who} اکنون چند سال دارد؟`;
+        case "twiceLater":
+          return `${q.older} ${fa(q.old - q.young)} سال از ${q.younger} بزرگ‌تر است. ${fa(q.years)} سال بعد، سن ${q.older} ${fa(q.laterTimes)} برابر سن ${q.younger} می‌شود. ${who} اکنون چند سال دارد؟`;
       }
     }
   }
@@ -99,6 +112,12 @@ export function balanceHow(q: AnyQ): string {
       return `${each.join("، ")}؛ پس ${ltr(`${panFa(q.target)}`)} برابر ${ltr(`${terms.join(" + ")} = ${fa(q.answer)}`)} تا ${g}.`;
     }
     case "coin": {
+      if (q.variant === "after") {
+        const [lo, hi] = afterSuspects(q);
+        const s = hi - lo;
+        const where = lo === 2 * q.k ? "ترازو متعادل ماند، پس تقلبی بیرون ترازو است" : `کفه‌ای که ${q.heavy ? "پایین رفت" : "بالا رفت"} تقلبی را دارد`;
+        return `${where}: ${fa(s)} سکه‌ی مشکوک مانده. ${s > 3 ? `با ${fa(q.answer)} وزن‌کشی تا ${ltr(powerFa(q.answer))} سکه پیدا می‌شود، ولی با ${fa(q.answer - 1)} وزن‌کشی فقط تا ${fa(3 ** (q.answer - 1))} سکه` : "از میان ۲ یا ۳ سکه با یک وزن‌کشی پیدا می‌شود"}؛ پس ${fa(q.answer)} وزن‌کشی دیگر.`;
+      }
       if (q.variant === "max") return `هر وزن‌کشی سه جواب دارد (کفه چپ پایین، کفه راست پایین، تعادل)، پس هر بار گروه مشکوک یک‌سوم می‌شود: ${ltr(powerFa(q.k))} سکه.`;
       const k = q.answer;
       return `سکه‌ها را سه گروه تقریباً برابر کن و دو گروه را وزن کن؛ هر بار گروه مشکوک یک‌سوم می‌شود. با ${fa(k)} وزن‌کشی تا ${ltr(powerFa(k))} سکه${k > 1 ? `، ولی با ${fa(k - 1)} وزن‌کشی فقط تا ${fa(3 ** (k - 1))} سکه` : ""}؛ ${fa(q.n)} سکه پس ${fa(k)} وزن‌کشی می‌خواهد.`;
@@ -116,6 +135,21 @@ export function balanceHow(q: AnyQ): string {
           const b = q.laterTimes;
           return `${fa(m)} تکه و ${fa(q.years)} سال برابر است با ${fa(b)} بار (یک تکه و ${fa(q.years)} سال)؛ از دو طرف ${fa(b)} تکه و ${fa(q.years)} سال برمی‌داریم: ${fa(m - b)} تکه برابر ${ltr(`${fa(b - 1)} × ${fa(q.years)} = ${fa((b - 1) * q.years)}`)} سال، پس هر تکه ${fa(y)}؛ ${q.older} ${fa(o)} سال.`;
         }
+        case "sumLater": {
+          const S = o + y + 2 * q.years;
+          return `${fa(q.years)} سال بعد هر دو نفر ${fa(q.years)} سال بزرگ‌تر شده‌اند، پس جمع اکنون ${ltr(`${fa(S)} − ۲ × ${fa(q.years)} = ${fa(o + y)}`)}. این ${fa(m + 1)} تکه است: ${ltr(`${fa(o + y)} ÷ ${fa(m + 1)} = ${fa(y)}`)}؛ ${q.older}: ${ltr(`${fa(m)} × ${fa(y)} = ${fa(o)}`)}.`;
+        }
+        case "ago": {
+          const b = q.laterTimes;
+          const u = y - q.years;
+          return `سن ${q.younger} در ${fa(q.years)} سال پیش را یک تکه بگیر؛ آن موقع ${q.older} ${fa(b)} تکه بود. اکنون به هر دو ${fa(q.years)} سال اضافه شده: ${fa(b)} تکه و ${fa(q.years)} سال برابر است با ${fa(m)} بار (یک تکه و ${fa(q.years)} سال). ${fa(m)} تکه و ${fa(q.years)} سال را از دو طرف برداریم: ${fa(b - m)} تکه برابر ${ltr(`${fa(m - 1)} × ${fa(q.years)} = ${fa((m - 1) * q.years)}`)}، پس هر تکه ${fa(u)}؛ ${q.younger} اکنون ${ltr(`${fa(u)} + ${fa(q.years)} = ${fa(y)}`)} و ${q.older} ${fa(o)} سال.`;
+        }
+        case "twiceLater": {
+          const b = q.laterTimes;
+          const D = o - y;
+          const u = y + q.years;
+          return `اختلاف سن هیچ‌وقت عوض نمی‌شود. ${fa(q.years)} سال بعد، سن ${q.younger} یک تکه است و سن ${q.older} ${fa(b)} تکه؛ اختلاف ${fa(b - 1)} تکه است که ${fa(D)} سال است: ${ltr(`${fa(D)} ÷ ${fa(b - 1)} = ${fa(u)}`)}. پس ${q.younger} اکنون ${ltr(`${fa(u)} − ${fa(q.years)} = ${fa(y)}`)} و ${q.older} ${ltr(`${fa(y)} + ${fa(D)} = ${fa(o)}`)} سال.`;
+        }
       }
     }
   }
@@ -132,7 +166,7 @@ export function answerFa(q: AnyQ, v = q.answer): string {
     case "fill":
       return answerUnit(q, v);
     case "coin":
-      return q.variant === "min" ? `${fa(v)} وزن‌کشی` : `${fa(v)} سکه`;
+      return q.variant === "max" ? `${fa(v)} سکه` : `${fa(v)} وزن‌کشی`;
     case "age":
       return `${fa(v)} سال`;
   }
@@ -189,6 +223,18 @@ function balanceFeedback(q: BalanceQ, v: number): { tone: Tone; text: string } {
       return near("تکه‌ها را درست بشمار: سن بزرگ‌تر چند تکه است و سن کوچک‌تر یک تکه.");
     case "later":
       return near(`این سن ${q.type === "age" ? fa(q.years) : ""} سال بعد است؛ سن اکنون را می‌خواهیم.`);
+    case "past":
+      return near(`این سن ${q.type === "age" ? fa(q.years) : ""} سال پیش است؛ سن اکنون را می‌خواهیم.`);
+    case "onceYears":
+      return near(`${q.type === "age" ? fa(q.years) : ""} سال به سن هر دو نفر اضافه می‌شود، پس از جمع باید دو بار آن را کم کنی.`);
+    case "noYears":
+      return near("جمعی که گفته شده مال چند سال بعد است؛ اول سال‌های اضافه‌شده‌ی هر دو نفر را از آن کم کن.");
+    case "wrongGroup":
+      return near(q.type === "coin" ? `گروه مشکوک را دوباره ببین: ${q.heavy ? "سکه‌ی سنگین‌تر کفه را پایین می‌برد" : "سکه‌ی سبک‌تر کفه را بالا می‌برد"}، و اگر ترازو متعادل بماند تقلبی بیرون ترازو است.` : "");
+    case "fromStart": {
+      const left = q.type === "coin" ? afterSuspects(q)[1] - afterSuspects(q)[0] : 0;
+      return near(`یک وزن‌کشی انجام شده؛ فقط ${fa(left)} سکه‌ی مشکوک مانده‌اند. برای همین‌ها حساب کن (${fa(minWeighings(left))} وزن‌کشی)، نه برای همه‌ی سکه‌ها.`);
+    }
     default:
       return { tone: "bad", text: right };
   }

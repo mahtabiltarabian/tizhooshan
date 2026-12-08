@@ -2,8 +2,11 @@
 
 import { useState } from "react";
 import {
+  aroundBox,
   backRule,
   buildMistake,
+  condTrace,
+  passesTest,
   fits,
   inverse,
   machineMistake,
@@ -14,6 +17,9 @@ import {
   sameRule,
   swappedPair,
   type BuildQuestion,
+  type CondQuestion,
+  type CondTest,
+  type MissingQuestion,
   type Level,
   type Machine,
   type MachineQuestion,
@@ -23,10 +29,11 @@ import {
   type OperatorQuestion,
   type Rule,
   type Step,
+  runRule,
 } from "@/generators/number-machine";
 import { NumberPad } from "@/toolkit/NumberPad";
 import { fa } from "@/tools/registry";
-import { backChainFa, chainFa, ltr, OP_WORD, opCalcFa, opFullFa, opLines, ruleFa, stepFa, SYM } from "./format";
+import { backChainFa, chainFa, ltr, OP_WORD, opCalcFa, opFullFa, opLines, ruleFa, SPECIAL_HOW, stepFa, SYM } from "./format";
 import styles from "@/toolkit/TryPanel.module.css";
 
 export const MACHINE_TYPE_LABEL: Record<MachineQuestionType, string> = {
@@ -35,7 +42,35 @@ export const MACHINE_TYPE_LABEL: Record<MachineQuestionType, string> = {
   guess: "قانون پنهان",
   build: "ماشین را بساز",
   operator: "عملگر ★",
+  missing: "جعبه گمشده",
+  cond: "ماشین شرطی",
+  digits: "ماشین رقم‌ها",
 };
+
+/** The rule and a quick trick for the newer kinds, under the question (plain words for 10–12 year olds). */
+export const TYPE_TIP: Partial<Record<MachineQuestionType, string>> = {
+  missing: "قانون: از ورودی جلو برو تا به جعبه گمشده برسی، و از خروجی عقب برگرد (هر کار برعکس) تا به آن طرف جعبه برسی. ترفند: حالا فقط یک سؤال مانده: این جعبه کدام عدد را به کدام عدد می‌برد؟",
+  cond: "قانون: ماشین اول عدد را می‌سنجد و بعد فقط یکی از دو راه را می‌رود. ترفند: برای هر عدد تازه دوباره بسنج؛ و برای پیدا کردن ورودی، هر دو راه را برعکس امتحان کن و ببین کدام با شرط جور است.",
+  digits: `قانون: ${SPECIAL_HOW.rev} ${SPECIAL_HOW.dsum} ${SPECIAL_HOW.sq} ترفند: هر جعبه را جدا حساب کن و عدد وسط راه را بنویس.`,
+};
+
+/** "اگر عدد زوج بود" / "اگر عدد از ۲۰ بیشتر بود". */
+export const testFa = (t: CondTest) => (t.kind === "even" ? "اگر عدد زوج بود" : `اگر عدد از ${fa(t.k)} بیشتر بود`);
+/** Which way a number goes, in words: "زوج است" / "فرد است" / "از ۲۰ بیشتر است". */
+export const testOfFa = (t: CondTest, x: number) =>
+  t.kind === "even" ? (x % 2 === 0 ? "زوج است" : "فرد است") : x > t.k ? `از ${fa(t.k)} بیشتر است` : `از ${fa(t.k)} بیشتر نیست`;
+/** The two ends' names of a branch belt. */
+export const branchEnds = (t: CondTest, yes: boolean): [string, string] =>
+  t.kind === "even" ? [yes ? "اگر زوج" : "اگر فرد", "خروجی"] : [yes ? `بیشتر از ${fa(t.k)}` : `${fa(t.k)} یا کمتر`, "خروجی"];
+
+/** The machine with one box's number hidden: "×۲ → +□ → −۳". */
+export const missingRuleFa = (q: MissingQuestion) => q.rule.map((st, i) => (i === q.hide ? `${SYM[st.op]}□` : stepFa(st))).join(" → ");
+
+/** The whole conditional machine in one sentence. */
+export const condMachineFa = (q: Pick<CondQuestion, "test" | "yes" | "no">) => `${testFa(q.test)}: ${ltr(oneLine(ruleFa(q.yes)))}؛ وگرنه: ${ltr(oneLine(ruleFa(q.no)))}`;
+
+/** No-break spaces, so a short machine stays on one line inside a sentence. */
+const oneLine = (s: string) => s.replace(/ /g, "\u00a0");
 
 /** Every question type of the try panel: the machine's, and «مرتب‌سازی و الگوریتم» (Sorting.tsx). */
 export type TryType = MachineQuestionType | "sort";
@@ -86,7 +121,64 @@ export function machinePrompt(q: MachineQuestion, paper = false): string {
       if (q.variant === "plain") return `اگر ${ltr(opFullFa(q.op))} باشد، ${ltr(`${fa(q.a)} ★ ${fa(q.b)}`)} چند است؟`;
       if (q.variant === "nested") return `اگر ${ltr(opFullFa(q.op))} باشد، ${ltr(`(${fa(q.a)} ★ ${fa(q.b)}) ★ ${fa(q.c)}`)} چند است؟`;
       return `اگر ${ltr(opFullFa(q.op))} و ${ltr(`□ ★ ${fa(q.b)} = ${fa(q.c)}`)} باشد، عدد □ چند است؟`;
+    case "missing":
+      return `ماشین: ${ltr(missingRuleFa(q))}. ورودی ${fa(q.input)} است و خروجی ${fa(q.output)}. در جعبه «□» چه عددی است؟`;
+    case "cond":
+      if (q.variant === "back") return `ماشین شرطی: ${condMachineFa(q)}. خروجی ${fa(q.output)} شد. ورودی چه عددی بود؟`;
+      if (q.variant === "twice")
+        return `ماشین شرطی: ${condMachineFa(q)}. عدد ${fa(q.input)} را به ماشین می‌دهیم و هر بار خروجی را دوباره به همان ماشین می‌دهیم؛ روی هم ${fa(q.passes)} بار. در پایان چه عددی بیرون می‌آید؟`;
+      return `ماشین شرطی: ${condMachineFa(q)}. ورودی ${fa(q.input)} است. چه عددی بیرون می‌آید؟`;
+    case "digits":
+      return q.variant === "back"
+        ? `ماشین: ${ltr(ruleFa(q.rule))}. یک عدد دورقمی به ماشین دادیم و ${fa(q.output)} بیرون آمد. آن عدد چه بود؟`
+        : `ماشین: ${ltr(ruleFa(q.rule))}. ورودی ${fa(q.input)} است. چه عددی بیرون می‌آید؟`;
   }
+}
+
+/** "۶ ÷ ۲ = ۳": how the hidden box's number comes from the values on its two sides. */
+export function boxCalcFa(q: MissingQuestion): string {
+  const { u, w } = aroundBox(q);
+  const n = q.answer;
+  switch (q.rule[q.hide].op) {
+    case "+":
+      return `${fa(w)} − ${fa(u)} = ${fa(n)}`;
+    case "-":
+      return `${fa(u)} − ${fa(w)} = ${fa(n)}`;
+    case "×":
+      return `${fa(w)} ÷ ${fa(u)} = ${fa(n)}`;
+    default:
+      return `${fa(u)} ÷ ${fa(w)} = ${fa(n)}`;
+  }
+}
+
+/** The working of a missing-box question. */
+function missingHow(q: MissingQuestion): string {
+  const { u, w } = aroundBox(q);
+  const before = q.rule.slice(0, q.hide);
+  const after = q.rule.slice(q.hide + 1);
+  const fwd = before.length ? `از ورودی جلو برو: ${ltr(chainFa(q.input, before))}. ` : `جعبه گمشده اولین جعبه است، پس ${fa(u)} وارد آن می‌شود. `;
+  const bwd = after.length ? `از خروجی برگرد و هر کار را برعکس کن: ${ltr(backChainFa(q.output, after))}. ` : `جعبه گمشده آخرین جعبه است، پس ${fa(w)} از آن بیرون می‌آید. `;
+  return `${fwd}${bwd}جعبه «${ltr(`${SYM[q.rule[q.hide].op]}□`)}» ${fa(u)} را به ${fa(w)} می‌برد: ${ltr(boxCalcFa(q))}.`;
+}
+
+/** The working of a conditional machine. */
+function condHow(q: CondQuestion): string {
+  if (q.variant === "back") {
+    const tries = [
+      [q.yes, true],
+      [q.no, false],
+    ] as const;
+    const parts = tries.map(([rule, want]) => {
+      const x = runRule(q.output, backRule(rule));
+      const ok = Number.isInteger(x) && x >= 0 && passesTest(q.test, x) === want;
+      const end = !Number.isInteger(x) || x < 0 ? "عدد درستی نمی‌شود ✗" : ok ? `${testOfFa(q.test, x)}، جور است ✓` : `ولی ${fa(x)} ${testOfFa(q.test, x)} ✗`;
+      return `راه «${branchEnds(q.test, want)[0]}» برعکس: ${ltr(backChainFa(q.output, rule))}؛ ${end}`;
+    });
+    return `${parts.join(". ")}. پس ورودی ${fa(q.answer)} بود.`;
+  }
+  const t = condTrace(q, q.input, q.passes);
+  const passes = t.slice(0, -1).map((x) => `${fa(x)} ${testOfFa(q.test, x)}: ${ltr(chainFa(x, passesTest(q.test, x) ? q.yes : q.no))}`);
+  return `${passes.join("؛ ")}.`;
 }
 
 /** Lines of working for an operator question (also drawn on the board). */
@@ -136,6 +228,14 @@ export function machineHow(q: MachineQuestion): string {
         .slice(1)
         .map((l) => ltr(l))
         .join(" ؛ ");
+    case "missing":
+      return missingHow(q);
+    case "cond":
+      return condHow(q);
+    case "digits":
+      return q.variant === "back"
+        ? `از خروجی شروع کن و هر جعبه را برعکس کن (برعکسِ «مقلوب» خودش است): ${ltr(backChainFa(q.output, q.rule))}. امتحان کن: ${ltr(chainFa(q.answer, q.rule))}.`
+        : `عدد از چپ به راست از هر جعبه رد می‌شود: ${ltr(chainFa(q.input, q.rule))}.`;
   }
 }
 
@@ -169,12 +269,22 @@ function numberFeedback(q: NumberQuestion, v: number): { tone: Tone; text: strin
     case "order":
       return { tone: "turned", text: `نزدیک بود! ترتیب مرحله‌ها مهم است: ${rule.map((s, i) => `${i ? "بعد" : "اول"} ${ltr(stepFa(s))}`).join("، ")}. ${orderSlipFa(rule, q.type === "run" ? orderUsed(q, v) : null)} ${right}` };
     case "stopEarly":
+      if (q.type === "cond") return { tone: "turned", text: `نزدیک بود! عدد باید ${fa(q.passes)} بار از ماشین رد شود؛ یک بار جا ماند. ${right}` };
       return q.type === "operator"
         ? { tone: "turned", text: `نزدیک بود! این فقط داخل پرانتز است. حالا جوابش را با ${fa(q.c)} دوباره به ★ بده. ${right}` }
         : { tone: "turned", text: `نزدیک بود! یک مرحله جا ماند: عدد باید از همه ${fa(rule.length)} مرحله رد شود. ${right}` };
+    case "gaveValue":
+      return { tone: "turned", text: `نزدیک بود! ${fa(v)} عددی است که کنار جعبه گمشده می‌نشیند، نه عدد داخل جعبه. ببین جعبه کدام عدد را به کدام عدد می‌برد. ${right}` };
+    case "wrongBranch":
+      return q.type === "cond" && q.variant === "back"
+        ? { tone: "turned", text: `این عدد از راه دیگر ماشین می‌آید، ولی با شرط آن راه جور نیست. هر جواب را امتحان کن: اول بسنج، بعد از ماشین ردش کن. ${right}` }
+        : { tone: "turned", text: `شرط را دوباره بسنج: ${q.type === "cond" ? `${fa(q.input)} ${testOfFa(q.test, q.input)}، پس از راه «${branchEnds(q.test, passesTest(q.test, q.input))[0]}» می‌رود` : "عدد کدام راه را می‌رود؟"}. ${right}` };
+    case "doubled":
+      return { tone: "turned", text: `${ltr("a × a")} یعنی a ضرب در خودش، نه دو برابر a: ${ltr("۵ × ۵ = ۲۵")}، نه ${ltr("۱۰")}. ${right}` };
     case "wrongOp":
       return { tone: "turned", text: `علامت را دوباره ببین: ${ltr(stepFa(rule[0]))} یعنی «${OP_WORD[rule[0].op]} ${fa(rule[0].n)}». ${right}` };
     case "noInvert":
+      if (q.type === "missing") return { tone: "turned", text: `بعد از جعبه گمشده، باید از خروجی عقب برگردی و هر کار را برعکس کنی، نه اینکه رو به جلو بروی. ${right}` };
       return { tone: "turned", text: `ماشین را رو به جلو راه انداختی. برای پیدا کردن ورودی، ماشین را برعکس کن: ${ltr("+ ↔ −")} و ${ltr("× ↔ ÷")}. ${right}` };
     case "sameOps": {
       const last = rule[rule.length - 1];
@@ -281,7 +391,7 @@ export function MachineTryPanel(p: Props) {
 
   const isOpBuild = q.type === "build" && q.machine.kind === "op";
   const fb = !done || p.exam ? null : q.type === "build" ? buildFeedback(q, checked as Machine) : numberFeedback(q, checked as number);
-  const usesSteps = q.type !== "operator" && !(q.type !== "run" && q.type !== "reverse" && p.level === 3);
+  const usesSteps = q.type === "run" || q.type === "reverse" || q.type === "missing" || ((q.type === "guess" || q.type === "build") && p.level < 3);
   const usesExamples = q.type === "guess" || q.type === "build";
 
   const setSlot = (i: number, s: Partial<Slot>) => setSlots((cur) => cur.map((x, k) => (k === i ? { ...x, ...s } : x)));
@@ -311,6 +421,7 @@ export function MachineTryPanel(p: Props) {
       )}
 
       <p className={styles.prompt}>{machinePrompt(q)}</p>
+      {TYPE_TIP[q.type] && !done && <p className={styles.hint}>{TYPE_TIP[q.type]}</p>}
 
       {q.type !== "build" && <NumberPad value={num} onChange={setNum} disabled={done} />}
 
@@ -375,7 +486,7 @@ export function MachineTryPanel(p: Props) {
           در جدول، ستون «ماشین تو» خروجی ماشین تو را برای هر مثال نشان می‌دهد ({ltr("✓")} جور، {ltr("✗")} ناجور).
         </p>
       )}
-      {done && !p.exam && (q.type === "run" || q.type === "reverse" || q.type === "guess") && <p className={styles.hint}>روی صفحه، عدد از ماشین رد می‌شود؛ با نوار پایین جلو و عقب ببر.</p>}
+      {done && !p.exam && (q.type === "run" || q.type === "reverse" || q.type === "guess" || q.type === "missing" || q.type === "cond" || q.type === "digits") && <p className={styles.hint}>روی صفحه، عدد از ماشین رد می‌شود؛ با نوار پایین جلو و عقب ببر.</p>}
 
       <button className={styles.next} onClick={p.onNew}>
         نمونه تازه

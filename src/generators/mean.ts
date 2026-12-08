@@ -4,9 +4,11 @@
 //
 // Level 1 (plain):   the average of 3 or 4 numbers (a whole number).
 // Level 2 (missing): one number is missing; the average of all is known.
-// Level 3 (join / leave / groups): someone joins and the average changes (how
-//          many does the newcomer have?); someone leaves (new average?); or two
-//          groups of different sizes with their averages (average of all?).
+// Level 3 (join / leave / groups / replace): someone joins and the average
+//          changes (how many does the newcomer have?); someone leaves (new
+//          average?); two groups of different sizes with their averages
+//          (average of all?); or one member is swapped for a newcomer and the
+//          average changes (how many does the newcomer have?).
 //
 // Every question keeps its answer and the usual slips (wrong count, forgot
 // to multiply back, averaged the averages, ...), so feedback can name them.
@@ -14,7 +16,7 @@
 import { mulberry32, pick, randInt, shuffle, type Rng } from "./random";
 
 export type Level = 1 | 2 | 3;
-export type MeanVariant = "plain" | "missing" | "join" | "leave" | "groups";
+export type MeanVariant = "plain" | "missing" | "join" | "leave" | "groups" | "replace";
 
 /** What is counted: "در تابستان، علی ۴ و سارا ۷ کتاب خوانده‌اند". */
 export const MEAN_CONTEXTS = [
@@ -33,7 +35,7 @@ export interface MeanQuestion {
   variant: MeanVariant;
   /** Index into MEAN_CONTEXTS. */
   context: number;
-  /** plain / missing: one name per value. join / leave: the one who comes or goes. */
+  /** plain / missing: one name per value. join / leave: the one who comes or goes. replace: the one who goes, then the one who comes. */
   names: string[];
   /** plain / missing: every value (the missing one included). */
   values: number[];
@@ -43,9 +45,9 @@ export interface MeanQuestion {
   n: number;
   /** missing: the given average; join / leave: the average before; groups: group 1's average. */
   a: number;
-  /** join / leave: the average after; groups: group 2's average. */
+  /** join / leave / replace: the average after; groups: group 2's average. */
   b: number;
-  /** join: the newcomer's value; leave: the leaver's value; groups: people in group 2. */
+  /** join: the newcomer's value; leave / replace: the leaver's value; groups: people in group 2. */
   x: number;
   answer: number;
 }
@@ -142,6 +144,24 @@ function leave(rng: Rng, level: Level, seed: number, context: number): MeanQuest
   }
 }
 
+function replace(rng: Rng, level: Level, seed: number, context: number): MeanQuestion {
+  for (;;) {
+    const n = 4 + randInt(rng, 3);
+    const a = 4 + randInt(rng, 10);
+    const d = 1 + randInt(rng, 3);
+    const b = rng() < 0.7 ? a + d : a - d;
+    const x = 1 + randInt(rng, 15);
+    // The newcomer has the leaver's x and n × (b − a) more (or less).
+    const y = x + n * (b - a);
+    if (b < 2 || y < 1 || y > 30 || y === x || y === b) continue;
+    // The others' own average (without the leaver) is whole, so the show-me can draw it.
+    const rest = n * a - x;
+    if (rest % (n - 1) !== 0 || rest / (n - 1) < 1 || rest / (n - 1) === a) continue;
+    const [gone, came] = shuffle(rng, MEAN_NAMES).slice(0, 2);
+    return { ...base(level, seed, "replace", context), names: [gone, came], n, a, b, x, answer: y };
+  }
+}
+
 function groups(rng: Rng, level: Level, seed: number, context: number): MeanQuestion {
   const evenOnly = rng() < 0.7;
   for (;;) {
@@ -163,8 +183,8 @@ export function makeMeanQuestion(level: Level, seed: number): MeanQuestion {
   const context = randInt(rng, MEAN_CONTEXTS.length);
   if (level === 1) return plain(rng, level, seed, context);
   if (level === 2) return missing(rng, level, seed, context);
-  const v = randInt(rng, 3);
-  return v === 0 ? join(rng, level, seed, context) : v === 1 ? leave(rng, level, seed, context) : groups(rng, level, seed, context);
+  const v = randInt(rng, 4);
+  return v === 0 ? join(rng, level, seed, context) : v === 1 ? leave(rng, level, seed, context) : v === 2 ? groups(rng, level, seed, context) : replace(rng, level, seed, context);
 }
 
 /** Wrong answers with a known cause, in the order they are checked. */
@@ -202,6 +222,13 @@ export function meanSlips(q: MeanQuestion): MeanSlip[] {
       add("wrongCount", t / q.n);
       add("twoNumbers", 2 * q.a - q.x);
       add("noTakeAway", (q.n * q.a) / (q.n - 1));
+      break;
+    }
+    case "replace": {
+      add("gaveAverage", q.b);
+      add("onlyShare", q.n * (q.b - q.a));
+      add("twoNumbers", q.x + (q.b - q.a));
+      add("noSubtract", q.n * q.b);
       break;
     }
     case "groups": {
@@ -261,6 +288,7 @@ export function meanColumns(q: MeanQuestion): number[] {
       return q.values;
     case "join":
     case "leave":
+    case "replace":
       return Array<number>(q.n).fill(q.a);
     case "groups":
       return [...Array<number>(q.n).fill(q.a), ...Array<number>(q.x).fill(q.b)];

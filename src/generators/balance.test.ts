@@ -109,6 +109,24 @@ ${JSON.stringify(q)}`);
               checkFill(q, ok);
               break;
             case "coin": {
+              if (q.variant === "after") {
+                // One weighing of k against k is done; brute force: the coins still suspect are those that fit the tilt, and they need the answer.
+                ok(level > 1 && q.k >= 2 && 2 * q.k <= q.n, "after: a real first weighing");
+                const tiltOf = (f: number) => (f < q.k ? (q.heavy ? -1 : 1) : f < 2 * q.k ? (q.heavy ? 1 : -1) : 0);
+                const seenTilt = tiltOf(q.fake);
+                const suspects = Array.from({ length: q.n }, (_, f) => f).filter((f) => tiltOf(f) === seenTilt);
+                ok(suspects.length >= 2, "more than one suspect");
+                ok(q.answer === minWeighings(suspects.length), "answer: weighings for the suspects");
+                // The usual strategy after that first weighing finds every suspect within the answer.
+                for (const f of suspects) {
+                  const path = coinWeighings(q.n, f, q.heavy, q.k);
+                  ok(path.length - 1 <= q.answer, "strategy within the answer");
+                  const last = path[path.length - 1];
+                  const [lo, hi] = last.tilt === 0 ? last.c : (last.tilt === 1) === q.heavy ? last.b : last.a;
+                  ok(lo === f && hi === f + 1, `strategy finds coin ${f}`);
+                }
+                break;
+              }
               ok(q.answer === (q.variant === "min" ? minWeighings(q.n) : 3 ** q.k), "coin answer");
               if (q.variant === "min") {
                 if (level === 1) ok(q.n >= 3 && q.n <= 9 && !q.heavy, "level 1: up to 9 coins, a light fake");
@@ -226,12 +244,21 @@ function checkAge(q: AgeQuestion, ok: Ok) {
         return q.times * y - y === q.old - q.young;
       case "later":
         return q.times * y + q.years === q.laterTimes * (y + q.years);
+      case "sumLater":
+        return q.times * y + q.years + y + q.years === q.old + q.young + 2 * q.years;
+      case "ago":
+        return y > q.years && q.times * y - q.years === q.laterTimes * (y - q.years);
+      case "twiceLater":
+        return y + (q.old - q.young) + q.years === q.laterTimes * (y + q.years);
     }
   };
   const ys = Array.from({ length: 120 }, (_, i) => i + 1).filter(fits);
   ok(ys.length === 1 && ys[0] === q.young, "one age fits");
   ok(q.answer === (q.askOlder ? q.old : q.young), "answer is the asked age");
   if (q.level === 1) ok(q.variant === "sumDiff", "level 1 variant");
-  if (q.level === 2) ok(q.variant === "timesSum" || q.variant === "timesDiff", "level 2 variant");
-  if (q.level === 3) ok(q.variant === "later" && q.old + q.years === q.laterTimes * (q.young + q.years), "level 3 variant");
+  if (q.level === 2) ok(q.variant === "timesSum" || q.variant === "timesDiff" || q.variant === "sumLater", "level 2 variant");
+  if (q.level === 3) ok(["later", "ago", "twiceLater"].includes(q.variant), "level 3 variant");
+  if (q.variant === "later" || q.variant === "twiceLater") ok(q.old + q.years === q.laterTimes * (q.young + q.years), "later: the multiple then");
+  if (q.variant === "ago") ok(q.young - q.years >= 1 && q.old - q.years === q.laterTimes * (q.young - q.years) && q.laterTimes > q.times, "ago: the multiple then");
+  if (q.variant === "sumLater" || q.variant === "ago" || q.variant === "later") ok(q.old === q.times * q.young, "times now");
 }

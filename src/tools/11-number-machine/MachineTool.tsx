@@ -5,7 +5,10 @@ import { useCallback, useEffect, useMemo, useState } from "react";
 import { Board } from "@/engine-2d/Board";
 import {
   backRule,
+  condTrace,
   decodeMachine,
+  isSpecial,
+  passesTest,
   decodeRule,
   lin,
   makeMachineQuestion,
@@ -14,6 +17,7 @@ import {
   sumTimes,
   trace,
   type Level,
+  type CondQuestion,
   type MachineQuestion,
   type Op,
   type OpDef,
@@ -26,10 +30,10 @@ import { setClassroom as applyClassroom, useClassroom } from "@/toolkit/classroo
 import { TeacherGuideButton } from "@/toolkit/TeacherGuide";
 import { fa } from "@/tools/registry";
 import styles from "@/toolkit/ToolLayout.module.css";
-import { chainFa, numFa, OP_WORD, opCalcFa, opLines, ruleFa, stepFa, SYM } from "./format";
+import { chainFa, numFa, OP_WORD, opCalcFa, opLines, ruleFa, SPECIAL_HOW, stepFa, SYM } from "./format";
 import { NUMBER_MACHINE_ADAPTER } from "./adapter";
 import { MACHINE_GUIDE } from "./guide";
-import { builtOutputs, MachineTryPanel, operatorLines, TRY_TYPE_LABEL, type Answer, type TryType } from "./MachineTryPanel";
+import { branchEnds, builtOutputs, MachineTryPanel, operatorLines, testFa, testOfFa, TRY_TYPE_LABEL, type Answer, type TryType } from "./MachineTryPanel";
 import { ExamplesG, LinesG, MachineG, OpMachineG } from "./Pictures";
 import { compareAt, SortExploreG, SortExplorePanel, SortQuestionG, SortRowG, SortShowPanel, sortSteps, SortTryPanel, useSortExplore } from "./Sorting";
 import { playMs } from "@/toolkit/speed";
@@ -65,7 +69,8 @@ const clean = (vs: number[]) => vs.every((v) => Number.isInteger(v) && v >= 0);
 
 /** Steps a question's machine has (for the length of its show). */
 function stepsOf(q: MachineQuestion) {
-  if (q.type === "run" || q.type === "reverse") return q.rule.length;
+  if (q.type === "run" || q.type === "reverse" || q.type === "missing" || q.type === "digits") return q.rule.length;
+  if (q.type === "cond") return q.passes * 2;
   if ((q.type === "guess" || q.type === "build") && q.machine.kind === "machine") return q.machine.rule.length;
   return 0;
 }
@@ -281,7 +286,22 @@ export function MachineTool() {
     const q = question;
     const done = revealed;
     const token = done ? f * stepsOf(q) : undefined;
-    if (q.type === "run" || q.type === "reverse") {
+    if (q.type === "missing" || q.type === "digits") {
+      // Before the answer: the input (or "؟" when it is asked), empty slots inside, the output; after: the whole trace.
+      const last = q.rule.length;
+      const asksInput = q.type === "digits" && q.variant === "back";
+      const asksOutput = q.type === "digits" && q.variant === "run";
+      const vals: (number | null | undefined)[] = done
+        ? trace(q.input, q.rule)
+        : Array.from({ length: last + 1 }, (_, i) => (i === 0 ? (asksInput ? null : q.input) : i === last ? (asksOutput ? null : q.output) : undefined));
+      board = (
+        <Board view={VIEW} imageName="number-machine" label={q.type === "missing" ? "ماشین با جعبه گمشده" : "ماشین رقم‌ها"}>
+          <MachineG steps={q.rule} values={vals} token={token} blank={q.type === "missing" && !done ? q.hide : undefined} cx={8} cy={3.8} width={15.4} />
+        </Board>
+      );
+    } else if (q.type === "cond") {
+      board = <CondBoard q={q} done={done} f={f} />;
+    } else if (q.type === "run" || q.type === "reverse") {
       // Before the answer: the input (or "؟"), empty slots inside, "؟" (or the output) at the end.
       const last = q.rule.length;
       const vals: (number | null | undefined)[] = done
@@ -379,7 +399,7 @@ export function MachineTool() {
             <button className={styles.playSmall} onClick={() => play(inTry ? tryMs(question) : showMs)} aria-label={run ? "توقف" : "پخش"}>
               {run ? "⏸" : "▶"}
             </button>
-            <span>{inTry && sortQ ? ("row" in sortQ ? "مقایسه‌به‌مقایسه" : "دوربه‌دور") : !inTry && area === "sort" ? "مقایسه‌به‌مقایسه" : inTry ? (question.type === "operator" ? "قدم‌به‌قدم" : question.type === "reverse" ? "برعکس، از خروجی" : "عدد در ماشین") : area === "machine" ? (back ? "برعکس، از خروجی" : "عدد در ماشین") : "قدم‌به‌قدم"}</span>
+            <span>{inTry && sortQ ? ("row" in sortQ ? "مقایسه‌به‌مقایسه" : "دوربه‌دور") : !inTry && area === "sort" ? "مقایسه‌به‌مقایسه" : inTry ? (question.type === "operator" ? "قدم‌به‌قدم" : question.type === "reverse" ? "برعکس، از خروجی" : question.type === "cond" && question.passes > 1 ? "دوربه‌دور" : "عدد در ماشین") : area === "machine" ? (back ? "برعکس، از خروجی" : "عدد در ماشین") : "قدم‌به‌قدم"}</span>
             <input
               type="range"
               min={0}
@@ -466,12 +486,22 @@ export function MachineTool() {
             )}
             <p className={styles.note}>مرحله {fa(sel + 1)} را عوض کن:</p>
             <div className={styles.chipsRow} role="radiogroup" aria-label="کار">
-              {(["+", "-", "×", "÷"] as Op[]).map((o) => (
-                <button key={o} role="radio" aria-checked={rule[sel]?.op === o} aria-label={OP_WORD[o]} onClick={() => setRule(rule.map((s, i) => (i === sel ? { ...s, op: o } : s)))} style={{ fontSize: "1.2rem" }}>
+              {(["+", "-", "×", "÷", "rev", "dsum", "sq"] as Op[]).map((o) => (
+                <button
+                  key={o}
+                  role="radio"
+                  aria-checked={rule[sel]?.op === o}
+                  aria-label={OP_WORD[o]}
+                  onClick={() => setRule(rule.map((s, i) => (i === sel ? { op: o, n: isSpecial(o) ? 0 : Math.max(1, s.n) } : s)))}
+                  style={{ fontSize: isSpecial(o) ? "0.95rem" : "1.2rem" }}
+                >
                   {SYM[o]}
                 </button>
               ))}
             </div>
+            {rule[sel] && isSpecial(rule[sel].op) ? (
+              <p className={styles.note}>{SPECIAL_HOW[rule[sel].op as "rev" | "dsum" | "sq"]}</p>
+            ) : (
             <Stepper
               label={`عدد ${fa(rule[sel]?.n ?? 1)}`}
               onLess={() => setRule(rule.map((s, i) => (i === sel ? { ...s, n: s.n - 1 } : s)))}
@@ -479,6 +509,7 @@ export function MachineTool() {
               lessOff={(rule[sel]?.n ?? 1) <= 1}
               moreOff={(rule[sel]?.n ?? 1) >= 20}
             />
+            )}
             <div className={styles.row} style={{ marginTop: 8 }}>
               <button
                 className={styles.clear}
@@ -587,6 +618,11 @@ export function MachineTool() {
               {back
                 ? "برای پیدا کردن ورودی، از خروجی شروع کن و از آخرین مرحله به اولی برگرد. هر کار برعکس می‌شود: جمع ↔ تفریق و ضرب ↔ تقسیم."
                 : "عدد از چپ وارد می‌شود و به ترتیب از هر جعبه رد می‌شود. ترتیب جعبه‌ها مهم است."}
+              {rule.some((s) => isSpecial(s.op)) &&
+                ` جعبه‌های با لبه‌ی خط‌چین با یک عددِ جدا کار نمی‌کنند، با رقم‌ها یا خودِ عدد: ${(["rev", "dsum", "sq"] as const)
+                  .filter((o) => rule.some((s) => s.op === o))
+                  .map((o) => SPECIAL_HOW[o])
+                  .join(" ")}${back ? " «جمع رقم‌ها» و «× خودش» برعکس ندارند؛ برای همین ماشین برعکس با آن‌ها کار نمی‌کند." : ""}`}
             </p>
             <table className={styles.countTable}>
               <tbody>
@@ -665,6 +701,45 @@ export function MachineTool() {
         )}
       </aside>
     </main>
+  );
+}
+
+/**
+ * A machine with a condition: the test on top, the "yes" belt above and the
+ * "no" belt below. Once answered, the number rides the belt it takes on each
+ * pass (the other belt is faded), and the passes are listed underneath.
+ */
+function CondBoard({ q, done, f }: { q: CondQuestion; done: boolean; f: number }) {
+  const t = condTrace(q, q.input, q.passes);
+  const pass = done ? Math.min(q.passes - 1, Math.floor(f * q.passes)) : 0;
+  const x = t[pass];
+  const yesWay = passesTest(q.test, x);
+  const within = done ? Math.min(1, f * q.passes - pass) : 0;
+  const belt = (yes: boolean, cy: number) => {
+    const rule = yes ? q.yes : q.no;
+    const taken = done && yes === yesWay;
+    // Before the answer both belts show what is known: the input, or (backwards) "؟" in and the output out.
+    const back = q.variant === "back";
+    const vals: (number | null | undefined)[] = taken
+      ? trace(x, rule)
+      : Array.from({ length: rule.length + 1 }, (_, i) => (done ? undefined : i === 0 ? (back ? null : q.input) : i === rule.length && back ? q.output : undefined));
+    return <MachineG steps={rule} values={vals} token={taken ? within * rule.length : undefined} ends={branchEnds(q.test, yes)} dim={done && !taken} cx={8} cy={cy} width={14} />;
+  };
+  const head = done
+    ? `${q.passes > 1 ? `دور ${fa(pass + 1)}: ` : ""}${fa(x)} ${testOfFa(q.test, x)}`
+    : q.variant === "back"
+      ? `خروجی ${fa(q.output)} شد؛ ورودی چه بود؟`
+      : `${testFa(q.test)}، راه بالا؛ وگرنه راه پایین${q.passes > 1 ? ` (${fa(q.passes)} بار)` : ""}`;
+  return (
+    <Board view={VIEW} imageName="number-machine" label="ماشین شرطی">
+      {/* Persian sentence: right to left (LinesG is for equations, left to right). */}
+      <text x={8} y={0.6} fontSize={0.48} fontWeight={700} textAnchor="middle" dominantBaseline="central" fill="#0f172a" style={{ direction: "rtl" }}>
+        {head}
+      </text>
+      {belt(true, 2.55)}
+      {belt(false, 5.55)}
+      {done && <LinesG lines={[t.map((v) => fa(v)).join(" → ")]} shown={1} cx={8} y={8.05} size={0.5} />}
+    </Board>
   );
 }
 

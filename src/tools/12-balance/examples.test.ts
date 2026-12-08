@@ -46,13 +46,14 @@ describe("balance: hand-picked examples", () => {
       ["try=balance&level=2&seed=7", 1, 8, "noDivide"],
       ["try=coin&level=1&seed=1", 2, 4, "halves"],
       ["try=coin&level=1&seed=1", 2, 1, "lucky"],
-      ["try=age&level=3&seed=3", 3, 15, "later"],
+      ["try=age&level=3&seed=137", 3, 15, "later"],
       ["try=mean&level=2&seed=15", 4, 1, "noMultiply"],
       ["try=mean&level=2&seed=15", 4, 8, "wrongCount"],
-      ["try=mean&level=3&seed=8", 5, 7, "avgOfAvgs"],
+      ["try=mean&level=3&seed=26", 5, 7, "avgOfAvgs"],
       ["try=exchange&level=2&seed=2", 6, 12, "skipLink"],
       ["try=exchange&level=2&seed=2", 6, 7, "added"],
       ["try=exchange&level=2&seed=2", 6, 8, "inverted"],
+      ["try=coin&level=2&seed=18", 7, 2, "wrongGroup"],
     ];
     for (const [hash, i, value, tag] of cases) {
       expect(examples.find((e) => e.for === i)?.hash).toBe(hash);
@@ -68,12 +69,32 @@ describe("balance: hand-picked examples", () => {
       ["show=balance&level=3&seed=1", 7],
       ["try=coin&level=1&seed=1", 2],
       ["try=age&level=1&seed=9", 14],
-      ["try=age&level=3&seed=3", 10],
+      ["try=age&level=3&seed=137", 10],
+      ["try=age&level=3&seed=3", 12],
+      ["try=coin&level=2&seed=18", 3],
+      ["try=mean&level=3&seed=1", 13],
+      ["try=exchange&level=3&seed=2", 36],
       ["try=mean&level=2&seed=15", 15],
-      ["try=mean&level=3&seed=8", 8],
+      ["try=mean&level=3&seed=26", 6],
       ["show=exchange&level=2&seed=9", 24],
       ["try=exchange&level=2&seed=2", 18],
     ];
     for (const [hash, a] of answers) expect(question(hash).answer, hash).toBe(a);
+  });
+});
+
+describe("balance: scenes of the newer kinds", () => {
+  it("quote their own numbers and slips", () => {
+    const ago = question("try=age&level=3&seed=3");
+    expect(ago.type === "age" && [ago.variant, ago.times, ago.laterTimes, ago.years, ago.old]).toEqual(["ago", 4, 5, 3, 48]);
+    expect(mistake("try=age&level=3&seed=3", 9)).toBe("past");
+    const coin = question("try=coin&level=2&seed=18");
+    expect(coin.type === "coin" && [coin.variant, coin.n, coin.k, coin.fake >= 2 * coin.k]).toEqual(["after", 24, 5, true]);
+    const swap = question("try=mean&level=3&seed=1");
+    expect(swap.type === "mean" && [swap.variant, swap.n, swap.a, swap.b, swap.x, swap.names]).toEqual(["replace", 5, 7, 9, 3, ["امیر", "سارا"]]);
+    expect(mistake("try=mean&level=3&seed=1", 10)).toBe("onlyShare");
+    const chain = question("try=exchange&level=3&seed=2");
+    expect(chain.type === "exchange" && [chain.variant, chain.rates.length, chain.count]).toEqual(["chain", 3, 2]);
+    expect(mistake("try=exchange&level=3&seed=2", 12)).toBe("skipLink");
   });
 });

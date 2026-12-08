@@ -126,7 +126,20 @@ function figures(q: SheetQuestion) {
         </>
       );
     case "operator":
+    case "cond":
       return <p className={styles.symbols}>جواب: ............</p>;
+    case "missing":
+      return (
+        <FigureRow>
+          <MachineSvg steps={q.rule} values={[q.input, ...q.rule.slice(1).map(() => undefined), q.output]} blank={q.hide} />
+        </FigureRow>
+      );
+    case "digits":
+      return (
+        <FigureRow>
+          <MachineSvg steps={q.rule} values={q.variant === "back" ? [null, ...q.rule.slice(1).map(() => undefined), q.output] : [q.input, ...q.rule.slice(1).map(() => undefined), null]} />
+        </FigureRow>
+      );
   }
 }
 

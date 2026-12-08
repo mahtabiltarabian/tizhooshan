@@ -109,10 +109,12 @@ export interface FillQuestion extends Base {
  * Exactly one coin is fake and we know whether it is lighter or heavier; a
  * two-pan balance with no weights. min: n coins, fewest weighings that always
  * find it. max: k weighings, the most coins it can always be found among.
+ * after: n coins, a first weighing of k against k is done and its result
+ * told; fewest more weighings that always find the fake.
  */
 export interface CoinQuestion extends Base {
   type: "coin";
-  variant: "min" | "max";
+  variant: "min" | "max" | "after";
   n: number;
   heavy: boolean;
   k: number;
@@ -124,11 +126,13 @@ export interface CoinQuestion extends Base {
 /**
  * sumDiff: sum and difference. timesSum / timesDiff: one is `times` times the
  * other, and the sum or the difference. later: `times` now, `laterTimes` in
- * `years` years. Ages are now.
+ * `years` years. sumLater: `times` now, and their sum in `years` years.
+ * ago: `times` now, `laterTimes` (more) `years` years ago. twiceLater: the
+ * difference now, and `laterTimes` in `years` years. Ages are now.
  */
 export interface AgeQuestion extends Base {
   type: "age";
-  variant: "sumDiff" | "timesSum" | "timesDiff" | "later";
+  variant: "sumDiff" | "timesSum" | "timesDiff" | "later" | "sumLater" | "ago" | "twiceLater";
   older: string;
   younger: string;
   young: number;
@@ -334,12 +338,32 @@ export function minWeighings(n: number) {
   return k;
 }
 
+/** After a first weighing of k against k among n coins: the coins still suspect (the fake is among them). */
+export const afterSuspects = (q: Pick<CoinQuestion, "n" | "k" | "fake">): [number, number] => {
+  const { n, k, fake } = q;
+  return fake < k ? [0, k] : fake < 2 * k ? [k, 2 * k] : [2 * k, n];
+};
+
 function coinQuestion(rng: Rng, level: Level, seed: number): CoinQuestion {
   const heavy = level > 1 && rng() < 0.5;
   if (level === 3 && rng() < 0.4) {
     const k = 2 + randInt(rng, 3);
     const n = 3 ** k;
     return { type: "coin", level, seed, variant: "max", n, heavy, k, fake: randInt(rng, n), answer: n };
+  }
+  if (level > 1 && rng() < 0.4) {
+    // One weighing done (not always the best one): which coins are still suspect, and how many weighings do they need?
+    for (;;) {
+      const n = level === 2 ? 10 + randInt(rng, 21) : 25 + randInt(rng, 96);
+      const k = 2 + randInt(rng, Math.floor(n / 2) - 1);
+      const fake = randInt(rng, n);
+      const [lo, hi] = afterSuspects({ n, k, fake });
+      if (hi - lo < 2) continue;
+      // The other group must need a different count, so taking the wrong group is a real slip.
+      const other = fake < 2 * k ? n - 2 * k : k;
+      if (minWeighings(other) === minWeighings(hi - lo) && rng() < 0.7) continue;
+      return { type: "coin", level, seed, variant: "after", n, heavy, k, fake, answer: minWeighings(hi - lo) };
+    }
   }
   const n = level === 1 ? 3 + randInt(rng, 7) : level === 2 ? 7 + randInt(rng, 24) : 28 + randInt(rng, 93);
   const k = minWeighings(n);
@@ -373,6 +397,18 @@ function ageQuestion(rng: Rng, level: Level, seed: number): AgeQuestion {
   }
   const [older, younger] = pick(rng, FAMILY);
   if (level === 2) {
+    // A third of level 2: the sum some years from now.
+    if (rng() < 0.34)
+      for (;;) {
+        const young = 3 + randInt(rng, 12);
+        const times = 2 + randInt(rng, 3);
+        const old = times * young;
+        const years = 2 + randInt(rng, 9);
+        // A parent, an aunt or a grandparent: at least 18 years older.
+        if (old < 21 || old > 64 || old - young < 18) continue;
+        const askOlder = rng() < 0.3;
+        return { ...base, variant: "sumLater", older, younger, young, old, times, years, askOlder, answer: askOlder ? old : young };
+      }
     for (;;) {
       const young = 3 + randInt(rng, 12);
       const times = 2 + randInt(rng, 4);
@@ -382,6 +418,33 @@ function ageQuestion(rng: Rng, level: Level, seed: number): AgeQuestion {
       return { ...base, variant: rng() < 0.5 ? "timesSum" : "timesDiff", older, younger, young, old, times, askOlder, answer: askOlder ? old : young };
     }
   }
+  const kind = randInt(rng, 3);
+  if (kind === 1)
+    // Ago: now `times` times; `years` years ago `laterTimes` (more) times. With the ages then as units: (b − m)·u = (m − 1)·t.
+    for (;;) {
+      const times = 2 + randInt(rng, 3);
+      const laterTimes = times + 1 + randInt(rng, 3);
+      const years = 2 + randInt(rng, 9);
+      const u = ((times - 1) * years) / (laterTimes - times);
+      if (!Number.isInteger(u) || u < 2) continue;
+      const young = u + years;
+      const old = times * young;
+      if (old < 21 || old > 80 || old - young < 18) continue;
+      const askOlder = rng() < 0.3;
+      return { ...base, variant: "ago", older, younger, young, old, times, laterTimes, years, askOlder, answer: askOlder ? old : young };
+    }
+  if (kind === 2)
+    // Twice later: the difference now; in `years` years the older is `laterTimes` times the younger.
+    for (;;) {
+      const laterTimes = 2 + randInt(rng, 3);
+      const unit = 6 + randInt(rng, 15);
+      const years = 2 + randInt(rng, 12);
+      const young = unit - years;
+      const old = young + (laterTimes - 1) * unit;
+      if (young < 3 || old > 80 || old - young < 18) continue;
+      const askOlder = rng() < 0.3;
+      return { ...base, variant: "twiceLater", older, younger, young, old, laterTimes, years, askOlder, answer: askOlder ? old : young };
+    }
   for (;;) {
     const young = 3 + randInt(rng, 12);
     const times = 3 + randInt(rng, 4);
@@ -566,12 +629,16 @@ export interface Weighing {
   tilt: -1 | 0 | 1;
 }
 
-/** Split the suspects into three groups (two equal on the pans, the rest off) until one is left. */
-export function coinWeighings(n: number, fake: number, heavy: boolean): Weighing[] {
+/**
+ * Split the suspects into three groups (two equal on the pans, the rest off)
+ * until one is left. `first`: the first weighing puts this many on each pan
+ * (a weighing already done in the question), the rest split by thirds.
+ */
+export function coinWeighings(n: number, fake: number, heavy: boolean, first?: number): Weighing[] {
   const out: Weighing[] = [];
   let [lo, hi] = [0, n];
   while (hi - lo > 1) {
-    const a = Math.ceil((hi - lo) / 3);
+    const a = first !== undefined && out.length === 0 ? first : Math.ceil((hi - lo) / 3);
     const A: [number, number] = [lo, lo + a];
     const B: [number, number] = [lo + a, lo + 2 * a];
     const C: [number, number] = [lo + 2 * a, hi];
@@ -607,6 +674,11 @@ export type BalanceTag =
   | "noHalf"
   | "wrongParts"
   | "later"
+  | "past"
+  | "noYears"
+  | "onceYears"
+  | "wrongGroup"
+  | "fromStart"
   | "other";
 
 /** Wrong answers with a known cause, in the order they are checked. */
@@ -634,6 +706,13 @@ export function slips(q: BalanceQ): [BalanceTag, number][] {
       break;
     }
     case "coin": {
+      if (q.variant === "after") {
+        const other = q.fake < 2 * q.k ? q.n - 2 * q.k : q.k;
+        out.push(["wrongGroup", minWeighings(other)]);
+        out.push(["fromStart", minWeighings(q.n)]);
+        out.push(["fromStart", minWeighings(q.n) - 1]);
+        break;
+      }
       if (q.variant === "min") {
         out.push(["lucky", 1]);
         out.push(["halves", Math.ceil(Math.log2(q.n) - 1e-9)]);
@@ -654,7 +733,15 @@ export function slips(q: BalanceQ): [BalanceTag, number][] {
         out.push(["noHalf", sum - (q.old - q.young)]);
       } else if (q.variant === "timesSum" && !q.askOlder) out.push(["wrongParts", (q.young + q.old) / q.times]);
       else if (q.variant === "timesDiff" && !q.askOlder) out.push(["wrongParts", (q.old - q.young) / q.times]);
-      else if (q.variant === "later") out.push(["later", q.answer + q.years]);
+      else if (q.variant === "later" || q.variant === "twiceLater") out.push(["later", q.answer + q.years]);
+      else if (q.variant === "ago") out.push(["past", q.answer - q.years]);
+      else if (q.variant === "sumLater") {
+        const S = q.old + q.young + 2 * q.years;
+        const per = q.askOlder ? q.times : 1;
+        out.push(["later", q.answer + q.years]);
+        out.push(["onceYears", ((S - q.years) / (q.times + 1)) * per]);
+        out.push(["noYears", (S / (q.times + 1)) * per]);
+      }
       break;
     }
   }

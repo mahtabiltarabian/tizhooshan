@@ -90,14 +90,15 @@ describe("exchange questions", () => {
         switch (q.variant) {
           case "one":
           case "chain": {
-            ok(q.variant === "one" ? level === 1 && q.rates.length === 1 : level === 2 && q.rates.length === 2, "level");
+            ok(q.variant === "one" ? level === 1 && q.rates.length === 1 : (level === 2 && q.rates.length === 2) || (level === 3 && q.rates.length === 3), "level");
             ok(Math.abs(q.to - q.from) === q.rates.length, "from one end of the chain to the other");
             // Every valuing that fits the exchanges gives the same count: the answer.
             const vs = valuings(q, 60);
             ok(vs.length > 0, "some valuing fits");
             for (const v of vs) ok(q.count * v[q.from] === q.answer * v[q.to], "every valuing gives the answer");
-            ok(pathCounts(q).every((c) => Number.isInteger(c) && c <= 40), "whole counts along the way");
-            ok(q.count <= 40 && q.answer <= 40 && q.answer !== q.count, "small, and something changes");
+            const cap = q.rates.length === 3 ? 60 : 40;
+            ok(pathCounts(q).every((c) => Number.isInteger(c) && c <= cap), "whole counts along the way");
+            ok(q.count <= cap && q.answer <= cap && q.answer !== q.count, "small, and something changes");
             break;
           }
           case "leftover": {
@@ -115,7 +116,7 @@ describe("exchange questions", () => {
           }
         }
       }
-      if (level === 3) expect([...seen].sort()).toEqual(["compare", "leftover"]);
+      if (level === 3) expect([...seen].sort()).toEqual(["chain", "compare", "leftover"]);
     }, 240_000);
 
   it("names the usual slips", () => {
