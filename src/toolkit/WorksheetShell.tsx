@@ -81,7 +81,7 @@ export function WorksheetShell<T extends string, Q extends { type: T }>({ config
     [make, types, level, count, seed],
   );
 
-  const toggleType = (t: T) => setTypes((cur) => (cur.includes(t) ? (cur.length > 1 ? cur.filter((x) => x !== t) : cur) : [...cur, t]));
+  const toggleType = (t: T) => setTypes((cur) => (cur.includes(t) ? (cur.length > 1 ? cur.filter((x) => x !== t) : cur) : [t, ...cur]));
 
   return (
     <div className={styles.page}>
