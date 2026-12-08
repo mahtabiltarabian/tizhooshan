@@ -33,6 +33,8 @@ import { SHAPE_COUNTER_GUIDE } from "./guide";
 import type { Look } from "./Pictures";
 import { CountScene, GrowingScene } from "./Scene";
 import { SHAPE_COUNTER_ADAPTER } from "./adapter";
+import { playIndex, runProgress } from "./playback";
+import { TIPS, TipBox } from "./Tips";
 import { HiddenLab } from "./HiddenLab";
 import { StrokeLab } from "./StrokeLab";
 import { TopicPicker, TypeLevelPicker, type Topic } from "./labKit";
@@ -103,7 +105,7 @@ export function ShapeCounterTool() {
     let frame = 0;
     const start = performance.now();
     const tick = (now: number) => {
-      const a = Math.min(1, (now - start) / run.ms);
+      const a = runProgress(now, start, run.ms);
       setF(run.from + (1 - run.from) * a);
       if (a < 1) frame = requestAnimationFrame(tick);
       else setRun(null);
@@ -248,7 +250,7 @@ export function ShapeCounterTool() {
   };
 
   const playing = mode === "show" ? shapes : qShapes;
-  const current = Math.min(playing.length - 1, Math.floor(f * playing.length));
+  const current = playIndex(f, playing.length);
   const play = () => {
     if (run) return setRun(null);
     animate(playing.length, f >= 0.99 ? 0 : f);
@@ -434,6 +436,7 @@ export function ShapeCounterTool() {
                 : `روی ${fa(TAPS[kind])} نقطه بزن (${kind === "segment" ? "دو سر" : "گوشه‌ها"}) تا یک ${KIND_NAME[kind]} علامت بخورد. هر ${KIND_NAME[kind]} تازه هاشور و شماره می‌گیرد.`}
             </p>
             {mark.msg && <p className={`${styles.status} ${styles[mark.msg.tone]}`}>{mark.msg.text}</p>}
+            <TipBox tip={TIPS[kind]} />
             {mark.found.length > 0 && (
               <div className={styles.chipsRow} style={{ flexWrap: "wrap" }} aria-label="پیدا شده‌ها">
                 {mark.found.map((s, i) => (
@@ -531,6 +534,7 @@ export function ShapeCounterTool() {
                 {KIND_NAME[kind]} {fa(current + 1)}: از {fa(showShape.pieces)} {PIECE_WORD[kind]}
               </p>
             )}
+            <TipBox tip={TIPS[kind]} open />
           </>
         )}
 

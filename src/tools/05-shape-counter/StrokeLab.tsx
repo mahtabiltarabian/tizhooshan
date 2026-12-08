@@ -34,6 +34,7 @@ import tryStyles from "@/toolkit/TryPanel.module.css";
 import { ChoiceButtons, ICON, StepBar, useSteps, type LabMode, type Tone } from "./labKit";
 import { INK, type Frame } from "./Pictures";
 import { StrokeFigureG, strokeFrame } from "./StrokePictures";
+import { TIPS, TipBox } from "./Tips";
 
 export const FIGURE_LABEL: Record<NamedFigure, string> = {
   house: "خانه",
@@ -351,6 +352,7 @@ function StrokeExploreShow({ mode, topicPicker, figure, onFigure }: Props) {
             </button>
           </>
         )}
+        <TipBox tip={TIPS.stroke} open={mode === "show"} />
       </aside>
     </>
   );
@@ -442,6 +444,7 @@ function StrokeTry({ level, seed, picker, initialN, onNew, onCheck, exam }: Prop
               <span className={tryStyles.icon}>{ICON[fb.tone]}</span> {fb.text}
             </p>
           )}
+          {!exam && <TipBox tip={TIPS.stroke} open={done} />}
           <button className={tryStyles.next} onClick={onNew}>
             نمونه تازه
           </button>

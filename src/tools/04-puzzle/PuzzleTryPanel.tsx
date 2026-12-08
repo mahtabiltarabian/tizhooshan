@@ -4,6 +4,7 @@ import { type Level, type PuzzleQuestion, type PuzzleQuestionType } from "@/gene
 import { fa } from "@/tools/registry";
 import { PieceRowSvg, PieceSvg, pieceColor, ShapeSvg, SheetSvg } from "./Pictures";
 import styles from "@/toolkit/TryPanel.module.css";
+import { PUZZLE_TIPS, TipBox } from "./Tips";
 
 export const PUZZLE_TYPE_LABEL: Record<PuzzleQuestionType, string> = {
   build: "ساختن سایه",
@@ -25,7 +26,7 @@ export function puzzlePrompt(q: PuzzleQuestion, paper = false): string {
     case "build":
       return paper
         ? `با این ${fa(q.kinds.length)} قطعه سایه را بساز: خط جای هر قطعه را روی سایه بکش.`
-        : `با این ${fa(q.kinds.length)} قطعه سایه را بساز. قطعه را بکش؛ برای چرخاندن یک بار رویش بزن${q.allowFlip ? "، برای برگرداندن دو بار پشت سر هم" : ""}.`;
+        : `با این ${fa(q.kinds.length)} قطعه سایه را بساز. قطعه را بکش؛ برای چرخاندن یک بار رویش بزن یا دستگیره ↻ را دورش بچرخان${q.allowFlip ? "، برای برگرداندن دو بار پشت سر هم بزن یا دستگیره ⇋ را بزن" : ""}.`;
     case "overlay":
       return `دو کاغذ شفاف داریم. ${MOVE_TEXT[q.move]} ${q.move === "none" ? "کاغذ ۲ را" : "آن را"} درست روی کاغذ ۱ بگذار. چه دیده می‌شود؟`.replace("  ", " ");
     case "combine":
@@ -202,6 +203,8 @@ export function PuzzleTryPanel(p: Props) {
         </p>
       )}
       {fb && <p className={styles.hint}>روی صفحه آهسته نشان داده می‌شود؛ با نوار پایین جلو و عقب ببر.</p>}
+
+      {!exam && <TipBox tip={PUZZLE_TIPS[q.type]} open={!!fb || !!p.buildStatus} />}
 
       <button className={styles.next} onClick={p.onNew}>
         نمونه تازه
