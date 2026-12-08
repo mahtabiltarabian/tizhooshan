@@ -29,7 +29,7 @@ interface TowerSceneProps {
   frame?: number;
   /** Called on a tap (not a drag) on a cube or a board square. */
   onTap?: (tap: ColumnTap) => void;
-  /** Show "روبرو" and "کنار" on the board edges. */
+  /** Mark the front edge (a bar and «جلو») and the right edge («راست») of the board. */
   labels?: boolean;
 }
 
@@ -45,7 +45,7 @@ export function TowerScene({ tower, explode = 0, showHidden = false, ghosts = []
     let made: { front: CanvasTexture; side: CanvasTexture; hatch: CanvasTexture } | null = null;
     document.fonts.load("700 60px Vazirmatn").finally(() => {
       if (!alive) return;
-      made = { front: textTexture("روبرو ↓"), side: textTexture("کنار →"), hatch: hatchTexture() };
+      made = { front: textTexture("جلو · نمای روبرو", 896), side: textTexture("راست · نمای کنار", 896), hatch: hatchTexture() };
       setTex(made);
     });
     return () => {
@@ -91,14 +91,21 @@ export function TowerScene({ tower, explode = 0, showHidden = false, ghosts = []
         );
       })}
 
+      {/* The front edge: a dark bar, so "front" stays the same side however the camera turns. */}
+      {labels && (
+        <mesh position={[0, 0.03, cy + 0.56]}>
+          <boxGeometry args={[w, 0.06, 0.12]} />
+          <meshStandardMaterial color="#0f172a" />
+        </mesh>
+      )}
       {labels && tex && (
         <>
-          <mesh position={[0, 0.012, cy + 1.05]} rotation={[-Math.PI / 2, 0, 0]}>
-            <planeGeometry args={[1.6, 0.4]} />
+          <mesh position={[0, 0.012, cy + 1.0]} rotation={[-Math.PI / 2, 0, 0]}>
+            <planeGeometry args={[2.8, 0.4]} />
             <meshBasicMaterial map={tex.front} transparent depthWrite={false} />
           </mesh>
-          <mesh position={[cx + 1.05, 0.012, 0]} rotation={[-Math.PI / 2, 0, Math.PI / 2]}>
-            <planeGeometry args={[1.6, 0.4]} />
+          <mesh position={[cx + 1.0, 0.012, 0]} rotation={[-Math.PI / 2, 0, Math.PI / 2]}>
+            <planeGeometry args={[2.8, 0.4]} />
             <meshBasicMaterial map={tex.side} transparent depthWrite={false} />
           </mesh>
         </>

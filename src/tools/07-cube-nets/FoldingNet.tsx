@@ -1,9 +1,10 @@
 "use client";
 
 // A cube net that folds into a cube as `t` goes from 0 (flat) to 1 (closed).
-// The flat net floats one unit above the table with its printed side up;
+// The flat net floats two units above the table with its printed side up;
 // faces fold downward, so what you see on the flat net is the outside of
-// the cube, as on paper. Shapes that are not nets fold too, so the faces
+// the cube, as on paper. The closed cube hangs a whole unit above the
+// table, so the camera can go underneath and show the bottom face. Shapes that are not nets fold too, so the faces
 // that collide can be seen.
 
 import { useEffect, useMemo, useState, type ReactNode } from "react";
@@ -35,6 +36,9 @@ interface FoldingNetProps {
 
 /** Number of hinge folds in a net: every face except the root. */
 export const FOLD_STEPS = 5;
+
+/** Height of the flat net above the table; the closed cube spans NET_HEIGHT − 1 … NET_HEIGHT. */
+export const NET_HEIGHT = 2;
 
 const SIZE = 0.94;
 const THICK = 0.07;
@@ -122,9 +126,9 @@ export function FoldingNet({ cells, t, labels, marked = [], colors, sequential =
   const reached = new Set(fold.faces.map((f) => cellIndex(f.cell)));
   const loose = cells.map((_, i) => i).filter((i) => !reached.has(i));
 
-  // Net space (x right, y up, z out of the paper) to world (y up): lay it on the table at height 1.
+  // Net space (x right, y up, z out of the paper) to world (y up): float it above the table.
   return (
-    <group rotation={NET_TO_WORLD} position={[0, 1, 0]}>
+    <group rotation={NET_TO_WORLD} position={[0, NET_HEIGHT, 0]}>
       {renderFace(0)}
       {loose.map((i) => (
         <group key={`loose-${i}`} position={[cells[i][0] - ox, cells[i][1] - oy, 0]}>

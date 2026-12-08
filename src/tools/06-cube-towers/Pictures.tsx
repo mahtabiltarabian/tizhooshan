@@ -10,7 +10,18 @@ const INK = "#0f172a";
  * One view as exam sheets draw it: front and side as columns of squares,
  * top as the footprint with the front row at the bottom.
  */
-export function ViewSvg({ pic, size = 110, label }: { pic: ViewPicture; size?: number; label?: string }) {
+export function ViewSvg({
+  pic,
+  size = 110,
+  label,
+  heights,
+}: {
+  pic: ViewPicture;
+  size?: number;
+  label?: string;
+  /** Top view only: write each column's height in its square. */
+  heights?: number[][];
+}) {
   const cols = pic.kind === "top" ? pic.cells[0].length : pic.heights.length;
   const rows = pic.kind === "top" ? pic.cells.length : Math.max(1, ...pic.heights);
   const u = Math.min(size / cols, size / rows);
@@ -31,6 +42,27 @@ export function ViewSvg({ pic, size = 110, label }: { pic: ViewPicture; size?: n
       {squares.map(([x, y]) => (
         <rect key={`${x},${y}`} x={ox + x * u + 1} y={oy + y * u + 1} width={u - 2} height={u - 2} fill="#cfe0ff" stroke={INK} strokeWidth={1.6} />
       ))}
+      {heights &&
+        pic.kind === "top" &&
+        heights.map((row, y) =>
+          row.map((ht, x) =>
+            ht > 0 ? (
+              <text
+                key={`n${x},${y}`}
+                x={ox + x * u + u / 2}
+                y={oy + (rows - 1 - y) * u + u / 2}
+                textAnchor="middle"
+                dominantBaseline="central"
+                fontSize={u * 0.58}
+                fontWeight={700}
+                fill={INK}
+                fontFamily="Vazirmatn, sans-serif"
+              >
+                {fa(ht)}
+              </text>
+            ) : null,
+          ),
+        )}
       {pic.kind === "cols" && <line x1={ox - 4} x2={ox + w + 4} y1={oy + h} y2={oy + h} stroke={INK} strokeWidth={2.5} />}
     </svg>
   );
@@ -91,7 +123,13 @@ export function HeightGrid({
   onChange?: (x: number, y: number, h: number) => void;
 }) {
   return (
-    <div className={styles.grid} style={{ gridTemplateColumns: `repeat(${tower.w}, minmax(0, 1fr))` }} role="grid" aria-label="نقشه ارتفاع">
+    <div
+      className={styles.grid}
+      // Bigger boards get a wider map, so each square stays easy to tap.
+      style={{ gridTemplateColumns: `repeat(${tower.w}, minmax(0, 1fr))`, maxWidth: Math.max(260, tower.w * 52) }}
+      role="grid"
+      aria-label="نقشه ارتفاع"
+    >
       {[...tower.h].map((_, ry) => {
         const y = tower.d - 1 - ry;
         return tower.h[y].map((ht, x) => (

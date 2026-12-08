@@ -39,9 +39,26 @@ type ShowPart = "layers" | "paint" | "solids";
 type ExplorePart = "tower" | "solid";
 
 const BOARD = 5;
+const MIN_BOARD = 3;
+const MAX_BOARD = 8;
 const MAX_H = 5;
 const CAMERA: [number, number, number] = [5.2, 6.4, 7.4];
 const TARGET: [number, number, number] = [0, 0.9, 0];
+/** Solids float this high above the table, so their bottom can be seen. */
+const SOLID_LIFT: [number, number, number] = [0, 0.6, 0];
+const VIEW_NAME: Record<Look, string> = { front: "نمای روبرو", side: "نمای کنار", top: "نمای بالا", below: "از زیر", corner: "گوشه" };
+
+/** Half sizes (around TARGET) of a tower scene, so the straight views always show all of it. */
+function towerBox(w: number, d: number, height: number): [number, number, number] {
+  return [w / 2 + 0.3, Math.max(TARGET[1], height - TARGET[1]) + 0.3, d / 2 + 1.3];
+}
+
+/** The same tower on a board of another size; cubes outside the new board are dropped. */
+function resized(t: Tower, w: number, d: number): Tower {
+  const next = emptyTower(w, d);
+  for (let y = 0; y < Math.min(d, t.d); y++) for (let x = 0; x < Math.min(w, t.w); x++) next.h[y][x] = t.h[y][x];
+  return next;
+}
 
 /** A small starting tower, so the board is not empty on first visit. */
 function starter(): Tower {
@@ -67,6 +84,8 @@ export function CubeTowersTool() {
     setLook(l);
     setLookNonce((n) => n + 1);
   };
+  // Zoom slider under the stage; the mouse wheel and a pinch move it too.
+  const [zoom, setZoom] = useState(0.5);
 
   // Playback value: layers pulled apart, painted cube opened, parts of a solid counted (0..1).
   const [t, setT] = useState(0);
@@ -228,11 +247,12 @@ export function CubeTowersTool() {
 
   // What the 3D stage shows.
   let scene: React.ReactNode;
+  // Solids float a little above the table, so turning the camera below shows their bottom.
   if (mode === "explore" && explorePart === "solid") {
-    scene = <SolidScene solid={solid} highlight={marked} labels={{ faces: marked.faces ? Infinity : 0, edges: marked.edges ? Infinity : 0, vertices: marked.vertices ? Infinity : 0 }} />;
+    scene = <SolidScene solid={solid} position={SOLID_LIFT} highlight={marked} labels={{ faces: marked.faces ? Infinity : 0, edges: marked.edges ? Infinity : 0, vertices: marked.vertices ? Infinity : 0 }} />;
   } else if (mode === "show" && part === "solids") {
     const st = solidShowStep(solid, t);
-    scene = <SolidScene solid={solid} highlight={st.part ? { [st.part]: true } : {}} labels={st.part ? { [st.part]: st.shown } : {}} />;
+    scene = <SolidScene solid={solid} position={SOLID_LIFT} highlight={st.part ? { [st.part]: true } : {}} labels={st.part ? { [st.part]: st.shown } : {}} />;
   } else if (mode === "try" && display?.scene === "solid") {
     const many = display.solids.length > 1;
     const lab = display.part ? { [display.part]: Infinity } : {};
@@ -245,7 +265,7 @@ export function CubeTowersTool() {
             solid={s}
             labels={lab}
             highlight={hi}
-            position={many ? [i === 0 ? -1.8 : 1.8, 0, 0] : [0, 0, 0]}
+            position={many ? [i === 0 ? -1.8 : 1.8, SOLID_LIFT[1], 0] : SOLID_LIFT}
             scale={many ? 1.05 : 1.5}
             caption={display.captions ? solidName(s) : undefined}
           />
@@ -288,6 +308,29 @@ export function CubeTowersTool() {
 
   const stageLook = mode === "try" && display?.scene === "tower" && display.look ? display.look : look;
 
+  // What must fit in the straight views, and whether the camera may go under the table.
+  const solidShown = (mode === "explore" && explorePart === "solid") || (mode === "show" && part === "solids") || (mode === "try" && display?.scene === "solid");
+  const shownTower =
+    mode === "explore" && explorePart === "tower" ? tower : mode === "show" && part === "layers" ? showTower : mode === "try" && display?.scene === "tower" ? display.tower : null;
+  const stretch = mode === "show" || (mode === "try" && display?.scene === "tower" && display.explode) ? 1 + 1.1 * t : 1;
+  const fitBox: [number, number, number] = shownTower
+    ? towerBox(shownTower.w, shownTower.d, Math.max(1, ...shownTower.h.flat()) * stretch)
+    : solidShown
+      ? [3.2, 2, 2]
+      : [3, 3.4, 3];
+  const boardSize = mode === "explore" && explorePart === "tower" ? Math.max(tower.w, tower.d) : BOARD;
+  const camera = useMemo<[number, number, number]>(() => {
+    const k = Math.max(1, boardSize / BOARD);
+    return [CAMERA[0] * k, CAMERA[1] * k, CAMERA[2] * k];
+  }, [boardSize]);
+  const looks: Look[] = solidShown ? ["front", "side", "top", "below", "corner"] : ["front", "side", "top", "corner"];
+
+  const resizeBoard = (w: number, d: number) => {
+    if (w < MIN_BOARD || d < MIN_BOARD || w > MAX_BOARD || d > MAX_BOARD) return;
+    setTower(resized(tower, w, d));
+    flyTo("corner");
+  };
+
   return (
     <main className={styles.layout}>
       <header className={styles.header}>
@@ -318,19 +361,41 @@ export function CubeTowersTool() {
       </header>
 
       <section className={styles.stageWrap} aria-label="صحنه سه‌بعدی">
-        <Stage imageName="cube-tower" camera={CAMERA} target={TARGET} look={stageLook} lookNonce={lookNonce}>
+        <Stage
+          imageName="cube-tower"
+          camera={camera}
+          target={TARGET}
+          look={stageLook}
+          lookNonce={lookNonce}
+          fitBox={fitBox}
+          flatViews
+          below={solidShown}
+          zoom={zoom}
+          onZoom={setZoom}
+        >
           {scene}
         </Stage>
       </section>
 
       <section className={styles.controls}>
         <div className={styles.viewButtons} role="group" aria-label="بردن دوربین به یک نما">
-          {(["front", "side", "top", "corner"] as Look[]).map((l) => (
+          {looks.map((l) => (
             <button key={l} onClick={() => flyTo(l)}>
-              {{ front: "نمای روبرو", side: "نمای کنار", top: "نمای بالا", corner: "گوشه" }[l]}
+              {VIEW_NAME[l]}
             </button>
           ))}
         </div>
+        <label className={styles.slider}>
+          <span>بزرگ‌نمایی</span>
+          <span aria-hidden>−</span>
+          <input type="range" min={0} max={1} step={0.01} value={zoom} onChange={(e) => setZoom(Number(e.target.value))} aria-label="بزرگ‌نمایی صحنه" />
+          <span aria-hidden>+</span>
+        </label>
+        <p className={styles.note}>
+          {solidShown
+            ? "جسم کمی بالاتر از میز است: آن را از هر طرف، حتی از زیر، بچرخان یا «از زیر» را بزن تا وجه پایینی را ببینی."
+            : "نماها همیشه از طرف لبه تیره صفحه (نوشته «جلو») حساب می‌شوند، هر طور که صحنه را بچرخانی. بزرگ‌نمایی: چرخ ماوس، دو انگشت، یا همین نوار."}
+        </p>
         {mode !== "explore" && !(mode === "try" && display?.scene === "solid") && (
           <label className={styles.slider}>
             <button className={styles.playSmall} onClick={play} aria-label={playing ? "توقف" : "پخش"}>
@@ -386,10 +451,40 @@ export function CubeTowersTool() {
               <button className={remove ? styles.primary : styles.clear} aria-pressed={remove} onClick={() => setRemove(true)}>
                 برداشتن
               </button>
-              <button className={styles.clear} onClick={() => setTower(emptyTower(BOARD, BOARD))} disabled={!countCubes(tower)}>
+              <button className={styles.clear} onClick={() => setTower(emptyTower(tower.w, tower.d))} disabled={!countCubes(tower)}>
                 پاک کن
               </button>
             </div>
+
+            <h2 className={styles.progress}>اندازه صفحه: {fa(tower.w)} × {fa(tower.d)}</h2>
+            {(
+              [
+                ["پهنا (چپ و راست)", "w"],
+                ["عمق (جلو و عقب)", "d"],
+              ] as const
+            ).map(([name, k]) => (
+              <div key={k} className={styles.row} role="group" aria-label={name}>
+                <button
+                  className={styles.clear}
+                  onClick={() => (k === "w" ? resizeBoard(tower.w - 1, tower.d) : resizeBoard(tower.w, tower.d - 1))}
+                  disabled={tower[k] <= MIN_BOARD}
+                  aria-label={`${name}: یکی کمتر`}
+                >
+                  −
+                </button>
+                <span className={styles.note}>
+                  {name}: {fa(tower[k])}
+                </span>
+                <button
+                  className={styles.clear}
+                  onClick={() => (k === "w" ? resizeBoard(tower.w + 1, tower.d) : resizeBoard(tower.w, tower.d + 1))}
+                  disabled={tower[k] >= MAX_BOARD}
+                  aria-label={`${name}: یکی بیشتر`}
+                >
+                  +
+                </button>
+              </div>
+            ))}
 
             <div className={styles.titleRow}>
               <h2>
@@ -401,22 +496,41 @@ export function CubeTowersTool() {
             </div>
 
             <h2 className={styles.progress}>نماها</h2>
-            <div className={styles.views}>
+            <div className={styles.rules}>
+              <p>
+                <strong>جلوی صفحه کجاست؟</strong> لبه‌ای که نوار تیره و نوشته «جلو» دارد. این لبه ثابت است؛ اگر صحنه را بچرخانی، نماها عوض نمی‌شوند.
+              </p>
+              <p>
+                <strong>نمای روبرو:</strong> جلوی صفحه بایست و مستقیم نگاه کن. هر ستون به اندازه بلندترین برجِ همان ستون است.
+              </p>
+              <p>
+                <strong>نمای کنار:</strong> طرف «راست» صفحه بایست و نگاه کن. ردیف جلو در نقاشی سمت چپ است.
+              </p>
+              <p>
+                <strong>نمای بالا:</strong> از بالا نگاه کن؛ هر خانه‌ای که دست‌کم یک مکعب دارد پر است. عددِ توی خانه می‌گوید چند مکعب روی هم است. ردیف جلو پایین نقاشی است.
+              </p>
+              <p>
+                <strong>ترفند:</strong> دکمه‌های «نمای روبرو»، «نمای کنار» و «نمای بالا» زیر صحنه دوربین را درست به همان‌جا می‌برند؛ عکس صحنه را با این نقاشی‌ها مقایسه کن.
+              </p>
+            </div>
+            {/* Two columns, the top view on its own row: drawings stay big enough on an 8 × 8 board. */}
+            <div className={styles.views} style={{ gridTemplateColumns: "repeat(2, minmax(0, 1fr))" }}>
               <figure>
-                <ViewSvg pic={{ kind: "top", cells: topView(tower) }} size={86} label="نمای بالا" />
-                <figcaption>بالا</figcaption>
+                <ViewSvg pic={{ kind: "cols", heights: frontView(tower) }} size={130} label="نمای روبرو" />
+                <figcaption>روبرو (از جلو)</figcaption>
               </figure>
               <figure>
-                <ViewSvg pic={{ kind: "cols", heights: frontView(tower) }} size={86} label="نمای روبرو" />
-                <figcaption>روبرو</figcaption>
+                <ViewSvg pic={{ kind: "cols", heights: sideView(tower) }} size={130} label="نمای کنار" />
+                <figcaption>کنار (از راست)</figcaption>
               </figure>
-              <figure>
-                <ViewSvg pic={{ kind: "cols", heights: sideView(tower) }} size={86} label="نمای کنار" />
-                <figcaption>کنار</figcaption>
+              <figure style={{ gridColumn: "1 / -1" }}>
+                <ViewSvg pic={{ kind: "top", cells: topView(tower) }} heights={tower.h} size={200} label="نمای بالا، با تعداد مکعب‌های هر خانه" />
+                <figcaption>بالا (جلو پایین است)</figcaption>
               </figure>
             </div>
 
             <h2 className={styles.progress}>نقشه ارتفاع (از بالا)</h2>
+            <p className={styles.note}>روی هر خانه بزن تا یک مکعب روی آن برود (با «برداشتن»، یکی کم شود). ردیف پایین همان ردیف جلوست.</p>
             <HeightGrid tower={tower} maxH={MAX_H} remove={remove} onChange={setHeight} />
           </>
         )}

@@ -16,9 +16,13 @@ const cross = (a: Vec3, b: Vec3): Vec3 => [a[1] * b[2] - a[2] * b[1], a[2] * b[0
 interface IsoCubeProps {
   view: CubeView;
   size?: number;
+  /** Fill of each face by its symbol; by default pale paper shades. */
+  fill?: (symbol: string) => string;
+  /** Text written on a face for its symbol; by default the symbol itself. */
+  text?: (symbol: string) => string;
 }
 
-export function IsoCube({ view, size = 120 }: IsoCubeProps) {
+export function IsoCube({ view, size = 120, fill, text }: IsoCubeProps) {
   // Unit cube with half-size 1 fits in about ±2 screen units.
   const k = size / 4.4;
   const o = size / 2;
@@ -36,9 +40,9 @@ export function IsoCube({ view, size = 120 }: IsoCubeProps) {
         const matrix = `matrix(${k * rx} ${k * ry} ${-k * ux} ${-k * uy} ${o + k * cx} ${o + k * cy})`;
         return (
           <g key={slot} transform={matrix}>
-            <rect x={-1} y={-1} width={2} height={2} fill={SHADE[slot]} stroke="#0f172a" strokeWidth={0.05} strokeLinejoin="round" />
+            <rect x={-1} y={-1} width={2} height={2} fill={fill?.(symbol) ?? SHADE[slot]} stroke="#0f172a" strokeWidth={0.05} strokeLinejoin="round" />
             <text x={0} y={0.42} textAnchor="middle" fontSize={1.25} fontWeight={700} fill="#0f172a" fontFamily="Vazirmatn, sans-serif">
-              {symbol}
+              {text ? text(symbol) : symbol}
             </text>
           </g>
         );
