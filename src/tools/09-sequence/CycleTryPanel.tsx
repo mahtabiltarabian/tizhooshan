@@ -10,7 +10,8 @@ import { cycleAnswerIsCount, cycleChoices, cycleMistake, divide, SYMBOL_NAMES, t
 import { NumberPad } from "@/toolkit/NumberPad";
 import { fa } from "@/tools/registry";
 import { ltr, noun, rowWords, SymbolIcon, symbolWord } from "./Cycle";
-import { SEQ_TYPE_LABEL, type SeqTryType } from "./SequenceTryPanel";
+import type { SeqTryType } from "./SequenceTryPanel";
+import { TypePicker } from "./TypePicker";
 import styles from "@/toolkit/TryPanel.module.css";
 
 /** The row as the question gives it. */
@@ -111,13 +112,7 @@ export function CycleTryPanel(p: Props) {
 
   return (
     <div className={styles.panel}>
-      <div className={styles.types} role="radiogroup" aria-label="نوع دنباله" data-practice-hide>
-        {(Object.keys(SEQ_TYPE_LABEL) as SeqTryType[]).map((t) => (
-          <button key={t} role="radio" aria-checked={t === "cycle"} onClick={() => p.onType(t)}>
-            {SEQ_TYPE_LABEL[t]}
-          </button>
-        ))}
-      </div>
+      <TypePicker type="cycle" level={p.level} onType={p.onType} />
       <div className={styles.chips} role="radiogroup" aria-label="سطح" data-practice-hide>
         {([1, 2, 3] as Level[]).map((l) => (
           <button key={l} role="radio" aria-checked={p.level === l} onClick={() => p.onLevel(l)}>

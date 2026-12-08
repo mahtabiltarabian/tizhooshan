@@ -10,11 +10,11 @@ import { SEQUENCE_PRACTICE } from "./practice";
 import { SEQ_TYPE_LABEL } from "./SequenceTryPanel";
 import { symbolWord } from "./Cycle";
 import { ruleParts } from "@/generators/nth-term";
-import { letterAt } from "@/generators/sequence";
+import { letterAt, SEQUENCE_KINDS } from "@/generators/sequence";
 
 const SEEDS = Array.from({ length: 40 }, (_, i) => i * 37 + 1);
 const LEVELS = [1, 2, 3] as const;
-const SEQ_TYPES: SequenceQuestionType[] = ["mixed", "arithmetic", "geometric", "alternate", "second", "additive", "letters"];
+const SEQ_TYPES: SequenceQuestionType[] = ["mixed", "all", ...SEQUENCE_KINDS];
 const tokens = (s: string) => s.match(/[۰-۹]+/g) ?? [];
 
 describe("sequence adapter", () => {

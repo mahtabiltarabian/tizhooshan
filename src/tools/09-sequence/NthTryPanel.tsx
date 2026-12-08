@@ -9,7 +9,8 @@ import { nthIsRule, nthMistake, ruleParts, ruleValue, termAt, termsOf, type Leve
 import { NumberPad } from "@/toolkit/NumberPad";
 import { fa } from "@/tools/registry";
 import { PATTERN_NAME, unitOf } from "./Nth";
-import { SEQ_TYPE_LABEL, type SeqTryType } from "./SequenceTryPanel";
+import type { SeqTryType } from "./SequenceTryPanel";
+import { TypePicker } from "./TypePicker";
 import { ltr } from "./Train";
 import styles from "@/toolkit/TryPanel.module.css";
 
@@ -155,13 +156,7 @@ export function NthTryPanel(p: Props) {
 
   return (
     <div className={styles.panel}>
-      <div className={styles.types} role="radiogroup" aria-label="نوع دنباله" data-practice-hide>
-        {(Object.keys(SEQ_TYPE_LABEL) as SeqTryType[]).map((t) => (
-          <button key={t} role="radio" aria-checked={t === "nth"} onClick={() => p.onType(t)}>
-            {SEQ_TYPE_LABEL[t]}
-          </button>
-        ))}
-      </div>
+      <TypePicker type="nth" level={p.level} onType={p.onType} />
       <div className={styles.chips} role="radiogroup" aria-label="سطح" data-practice-hide>
         {([1, 2, 3] as Level[]).map((l) => (
           <button key={l} role="radio" aria-checked={p.level === l} onClick={() => p.onLevel(l)}>

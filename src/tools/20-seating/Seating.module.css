@@ -146,3 +146,24 @@
   text-align: center;
   font-weight: 800;
 }
+
+/* Places and name tokens on the board. The browser's own focus ring is drawn
+   in board units there and becomes a huge blob, so keyboard focus is shown on
+   the token's own outline instead, and only for the keyboard. */
+.focusable {
+  outline: none;
+  -webkit-tap-highlight-color: transparent;
+}
+
+.focusable:focus-visible > rect:first-of-type,
+.focusable:focus-visible > .tokenFace,
+.focusable:focus-visible > path:first-of-type {
+  stroke: var(--accent);
+  stroke-width: 0.1;
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .focusable {
+    transition: transform 0.12s ease-out;
+  }
+}
