@@ -90,7 +90,7 @@ export function CardsG({ slots, hand, used, onHand, onSlot, places = true, cx, y
                   {PLACE_NAMES[p]}
                 </text>
                 <text x={x + CARD_W / 2} y={y + CARD_H + 0.8} fontSize={0.34} fontWeight={700} textAnchor="middle" dominantBaseline="central" fill={INK}>
-                  {d === null ? "…" : fa(d * 10 ** p)}
+                  {d === null ? "" : fa(d * 10 ** p)}
                 </text>
               </>
             )}

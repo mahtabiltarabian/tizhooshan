@@ -90,7 +90,10 @@ export function StepList({ steps, shown }: { steps: string[]; shown: number }) {
     <ol className={styles.steps}>
       {steps.map((s, i) => (
         <li key={i} aria-current={i === shown - 1 ? "step" : undefined} className={i >= shown ? styles.later : undefined}>
-          {i < shown ? s : "…"}
+          <span className={styles.stepNo} aria-hidden="true">
+            {fa(i + 1)}
+          </span>
+          <span>{i < shown ? s : "…"}</span>
         </li>
       ))}
     </ol>

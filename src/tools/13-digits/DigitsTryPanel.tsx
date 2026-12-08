@@ -24,7 +24,8 @@ import { fa } from "@/tools/registry";
 import styles from "@/toolkit/TryPanel.module.css";
 import own from "./Digits.module.css";
 import { ChoicePad, FactorPad, LetterPad, OpsPad } from "./MoreInputs";
-import { moreAnswerFa, moreFeedback, morePrompt, moreSteps, typedTimeFa } from "./MoreText";
+import { moreAnswerFa, moreFeedback, morePrompt, moreRules, moreSteps, typedTimeFa } from "./MoreText";
+import { EXAMPLE, todoFor } from "./howTo";
 
 export const DIGITS_TYPE_LABEL: Record<DigitsQuestionType, string> = {
   extreme: "بزرگ‌ترین و کوچک‌ترین",
@@ -122,6 +123,7 @@ export function digitsPrompt(q: DigitsQuestion, paper = false): string {
       }
       break;
     case "divisible":
+      if (!paper) return `در عدد روی صفحه، به جای ؟ ${q.want === "only" ? "چه رقمی" : `${wantFa(q.want)} رقمی را`} بگذاریم تا عدد بر ${fa(q.divisor)} بخش‌پذیر شود؟`;
       return `در عدد ${holeFa(q.digits)}، به جای □ ${q.want === "only" ? "چه رقمی" : `${wantFa(q.want)} رقمی را`} بگذاریم تا عدد بر ${fa(q.divisor)} بخش‌پذیر شود؟`;
     case "match":
       return `${q.moves === 1 ? "فقط یک" : "دو"} چوب‌کبریت را جابه‌جا کن تا تساوی درست شود.${paper ? " چوب برداشته را خط بزن و جای تازه را بکش." : ""} (علامت = ثابت است؛ هیچ رقمی حذف نمی‌شود.)`;
@@ -324,32 +326,58 @@ export function DigitsTryPanel(p: Props) {
               : moved !== null && moved.removed === moved.added && moved.removed === (q as MatchQuestion).moves;
   const clock = q.type === "lcm" && q.ask === "clock";
   const group = groupOf(p.type);
+  const rules = isMore(q) ? moreRules(q) : [];
 
   return (
     <div className={styles.panel}>
-      <div className={own.groups} role="radiogroup" aria-label="دسته پرسش" data-practice-hide>
-        {DIGITS_TYPE_GROUPS.map((g, i) => (
-          <button key={g.label} role="radio" aria-checked={group === i} onClick={() => group !== i && p.onType(g.types[0])}>
-            {g.label}
-          </button>
-        ))}
-      </div>
-      <div className={own.subtypes} role="radiogroup" aria-label={`نوع پرسش در «${DIGITS_TYPE_GROUPS[group].label}»`} data-practice-hide>
-        {DIGITS_TYPE_GROUPS[group].types.map((t) => (
-          <button key={t} role="radio" aria-checked={p.type === t} onClick={() => p.onType(t)}>
-            {DIGITS_TYPE_LABEL[t]}
-          </button>
-        ))}
-      </div>
-      <div className={styles.chips} role="radiogroup" aria-label="سطح" data-practice-hide>
-        {([1, 2, 3] as Level[]).map((l) => (
-          <button key={l} role="radio" aria-checked={p.level === l} onClick={() => p.onLevel(l)}>
-            سطح {fa(l)}
-          </button>
-        ))}
-      </div>
+      {/* The picker folds away, so the question comes first. */}
+      <details className={own.picker} data-practice-hide>
+        <summary>
+          نوع سؤال: {DIGITS_TYPE_LABEL[p.type]}، سطح {fa(p.level)} <span className={own.change}>عوض کن</span>
+        </summary>
+        <div className={own.groups} role="radiogroup" aria-label="دسته پرسش">
+          {DIGITS_TYPE_GROUPS.map((g, i) => (
+            <button key={g.label} role="radio" aria-checked={group === i} onClick={() => group !== i && p.onType(g.types[0])}>
+              {g.label}
+            </button>
+          ))}
+        </div>
+        <div className={own.subtypes} role="radiogroup" aria-label={`نوع پرسش در «${DIGITS_TYPE_GROUPS[group].label}»`}>
+          {DIGITS_TYPE_GROUPS[group].types.map((t) => (
+            <button key={t} role="radio" aria-checked={p.type === t} onClick={() => p.onType(t)}>
+              {DIGITS_TYPE_LABEL[t]}
+            </button>
+          ))}
+        </div>
+        <div className={styles.chips} role="radiogroup" aria-label="سطح">
+          {([1, 2, 3] as Level[]).map((l) => (
+            <button key={l} role="radio" aria-checked={p.level === l} onClick={() => p.onLevel(l)}>
+              سطح {fa(l)}
+            </button>
+          ))}
+        </div>
+      </details>
 
       <p className={styles.prompt}>{digitsPrompt(q)}</p>
+      {rules.length > 0 && (
+        <div className={own.rules}>
+          <p>قانون‌ها:</p>
+          <ul>
+            {rules.map((r) => (
+              <li key={r}>{r}</li>
+            ))}
+          </ul>
+        </div>
+      )}
+      {!done && (
+        <>
+          <p className={own.todo}>
+            <b>چه کار باید بکنی؟ </b>
+            {todoFor(q, kind)}
+          </p>
+          <p className={own.example}>{EXAMPLE[q.type]}</p>
+        </>
+      )}
 
       {kind === "number" && <NumberPad value={num} onChange={setNum} disabled={done} maxDigits={padDigits(q)} />}
       {clock && num && <p className={styles.hint}>{typedTimeFa(num) ? `یعنی ساعت ${typedTimeFa(num)}` : `${fa(num)} — برای ساعت، ساعت و دقیقه را با هم بزن (مثلاً ۸۰۵).`}</p>}
@@ -358,20 +386,20 @@ export function DigitsTryPanel(p: Props) {
       {kind === "factors" && (
         <>
           <FactorPad value={shownFactors} onChange={p.onEntry} disabled={done} />
-          {!done && <p className={styles.hint}>هر عامل را به تعدادی که در ضرب می‌آید بزن؛ ترتیب مهم نیست.</p>}
+          {!done && <p className={styles.hint}>ترتیب عامل‌ها مهم نیست.</p>}
         </>
       )}
 
       {kind === "letters" && q.type === "crypt" && (
         <>
           <LetterPad letters={q.letters} value={p.entry} active={p.active} onActive={p.onActive} onChange={p.onEntry} disabled={done} />
-          {!done && <p className={styles.hint}>اول حرف را انتخاب کن، بعد رقمش را بزن. رقم هر حرف روی صفحه زیر همان حرف نوشته می‌شود.</p>}
+          {!done && <p className={styles.hint}>رقم هر حرف روی صفحه زیر همان حرف نوشته می‌شود.</p>}
         </>
       )}
       {kind === "ops" && (
         <>
           <OpsPad value={p.entry} active={p.active} onActive={p.onActive} onChange={p.onEntry} disabled={done} />
-          {!done && <p className={styles.hint}>یک جای خالی را انتخاب کن (این‌جا یا روی صفحه)، بعد علامتش را بزن.</p>}
+          {!done && <p className={styles.hint}>جای خالی را این‌جا یا روی صفحه انتخاب کن.</p>}
         </>
       )}
 
@@ -382,7 +410,7 @@ export function DigitsTryPanel(p: Props) {
           </output>
           {!done && (
             <>
-              <p className={styles.hint}>روی کارت‌های پایین صفحه بزن تا به ترتیب در خانه‌ها بنشینند؛ برای برگرداندن، روی کارت بالا بزن.</p>
+              <p className={styles.hint}>برای برگرداندن یک کارت، روی همان کارت در خانه‌های بالا بزن.</p>
               <button className={styles.secondary} onClick={p.onClear} disabled={!p.built}>
                 برگرداندن همه کارت‌ها
               </button>
@@ -399,7 +427,7 @@ export function DigitsTryPanel(p: Props) {
           {!done && (
             <>
               <p className={styles.hint}>
-                روی یک چوب بزن تا بلند شود، بعد روی یک جای خالی (خط‌چین) بزن. جابه‌جایی: {fa(moved!.removed)} از {fa(q.moves)}.
+                جابه‌جایی‌ها تا اینجا: {fa(moved!.removed)} از {fa(q.moves)}.
               </p>
               <button className={styles.secondary} onClick={p.onClear} disabled={moved!.removed === 0 && moved!.added === 0}>
                 از نو
