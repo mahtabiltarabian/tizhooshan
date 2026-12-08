@@ -1,0 +1,555 @@
+/* Tool 21's own pieces: the HTML boards of the newer tasks, the grouped
+   question picker, the timed set and its summary. Every button is at least
+   48 px; marks always pair a symbol with a colour. */
+
+.taskStage {
+  flex: 1;
+  min-width: 0;
+  overflow: auto;
+  padding: 16px;
+  background: #e9edf5;
+  border-radius: var(--radius);
+}
+
+.badge {
+  position: absolute;
+  top: -8px;
+  inset-inline-end: -6px;
+  min-width: 20px;
+  height: 20px;
+  display: grid;
+  place-items: center;
+  border-radius: 10px;
+  background: var(--surface);
+  border: 2px solid currentColor;
+  font-size: 0.8rem;
+  font-weight: 800;
+  line-height: 1;
+}
+
+/* After an answer the boards stay readable: no greying of disabled buttons. */
+.taskStage button:disabled {
+  opacity: 1;
+  color: inherit;
+  cursor: default;
+}
+
+.taskStage [data-mark="tapped"] {
+  border-color: #4f46e5 !important;
+  background: #eef2ff !important;
+}
+.taskStage [data-mark="tapped"] .badge {
+  color: #4f46e5;
+}
+.taskStage [data-mark="right"] {
+  border-color: #1f9d55 !important;
+  background: #ecfdf3 !important;
+}
+.taskStage [data-mark="right"] .badge {
+  color: #1f9d55;
+}
+.taskStage [data-mark="wrong"] {
+  border-color: #d64545 !important;
+  background: #fef2f2 !important;
+}
+.taskStage [data-mark="wrong"] .badge {
+  color: #d64545;
+}
+.taskStage [data-mark="missed"] {
+  border-color: #d64545 !important;
+  border-style: dashed !important;
+}
+.taskStage [data-mark="missed"] .badge {
+  color: #d64545;
+}
+
+.rowNum {
+  min-width: 2em;
+  color: var(--ink-soft);
+  font-size: 0.85rem;
+  font-weight: 700;
+}
+
+.colHead {
+  margin: 4px 0 8px;
+  font-weight: 700;
+  color: var(--ink-soft);
+}
+
+/* pairs */
+.pairs {
+  margin: 0 auto;
+  padding: 0;
+  list-style: none;
+  max-width: 560px;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.pairRow {
+  position: relative;
+  width: 100%;
+  min-height: 52px;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 4px 12px;
+  border: 2px solid var(--line);
+  border-radius: 12px;
+  background: var(--surface);
+  color: inherit;
+  font: inherit;
+}
+
+.code {
+  flex: 1;
+  display: flex;
+  justify-content: center;
+  gap: 4px;
+  font-size: 1.45rem;
+  font-weight: 700;
+  letter-spacing: 0;
+}
+
+.code span {
+  min-width: 1.1em;
+  text-align: center;
+}
+
+/* After an answer, the characters that differ are boxed (not only coloured). */
+.code span[data-diff="true"] {
+  outline: 2px dashed #d64545;
+  border-radius: 4px;
+}
+
+.vs {
+  color: var(--ink-soft);
+  font-size: 1.4rem;
+}
+
+/* match */
+.match {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 14px;
+  max-width: 640px;
+  margin: 0 auto;
+}
+
+.column {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.groupBtn {
+  position: relative;
+  min-height: 56px;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+  padding: 4px 8px;
+  border: 2px solid var(--line);
+  border-radius: 12px;
+  background: var(--surface);
+  color: inherit;
+  font: inherit;
+}
+
+.groupBtn[aria-pressed="true"] {
+  border-color: var(--accent);
+  border-width: 3px;
+  box-shadow: 0 0 0 3px var(--accent-soft);
+}
+
+.groupBtn[data-linked="true"] {
+  background: #f1f5f9;
+}
+
+.groupBtn[data-decoy="true"] {
+  border-style: dotted;
+}
+
+.group {
+  display: inline-flex;
+  gap: 2px;
+  direction: rtl;
+}
+
+.glyph {
+  display: block;
+}
+
+.link {
+  margin-inline-start: auto;
+  font-size: 0.85rem;
+  font-weight: 700;
+  color: var(--accent);
+}
+
+.fix {
+  width: 100%;
+  font-size: 0.8rem;
+  font-weight: 700;
+  color: var(--ink-soft);
+}
+
+/* letters */
+.letters {
+  display: grid;
+  gap: 3px;
+  max-width: 560px;
+  margin: 0 auto;
+}
+
+.cell {
+  position: relative;
+  min-height: 48px;
+  min-width: 48px;
+  border: 2px solid var(--line);
+  border-radius: 10px;
+  background: var(--surface);
+  color: inherit;
+  font: inherit;
+  font-size: 1.5rem;
+  font-weight: 700;
+}
+
+/* strings: groups of three digits, the upper number above the lower one */
+.strings {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 14px 18px;
+  max-width: 760px;
+  margin: 0 auto;
+}
+
+.strGroup {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.strRow {
+  display: flex;
+  gap: 3px;
+}
+
+.digit {
+  position: relative;
+  width: 48px;
+  min-height: 48px;
+  display: grid;
+  place-items: center;
+  border: 2px solid transparent;
+  border-radius: 10px;
+  font-size: 1.6rem;
+  font-weight: 700;
+}
+
+button.digit {
+  border-color: var(--line);
+  background: var(--surface);
+  color: inherit;
+  font-family: inherit;
+}
+
+/* code */
+.codeWrap {
+  max-width: 600px;
+  margin: 0 auto;
+}
+
+.key {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin-bottom: 10px;
+}
+
+.keyCell {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 4px 10px;
+  border: 2px solid var(--line);
+  border-radius: 10px;
+  background: var(--surface);
+}
+
+.keyDigit {
+  font-size: 1.3rem;
+  font-weight: 700;
+}
+
+.keyDigit::before {
+  content: "= ";
+  color: var(--ink-soft);
+}
+
+.codeRow {
+  display: flex;
+  gap: 4px;
+  direction: rtl;
+}
+
+.codeSlot {
+  width: 48px;
+  min-height: 48px;
+  display: grid;
+  place-items: center;
+  border: 2px solid var(--line);
+  border-radius: 10px;
+  background: var(--surface);
+  font-size: 1.4rem;
+  font-weight: 700;
+}
+
+.options {
+  display: grid;
+  gap: 6px;
+  margin-top: 12px;
+}
+
+.option {
+  position: relative;
+  min-height: 56px;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 4px 10px;
+  border: 2px solid var(--line);
+  border-radius: 12px;
+  background: #f8fafc;
+  color: inherit;
+  font: inherit;
+}
+
+.option[aria-checked="true"] {
+  border-color: var(--accent);
+  border-width: 3px;
+}
+
+/* The grouped question picker */
+.groups {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 4px;
+  padding: 4px;
+  background: var(--bg);
+  border-radius: 12px;
+}
+
+.groups button,
+.subtypes button,
+.setChips button {
+  min-height: 48px;
+  padding: 2px 6px;
+  border: none;
+  border-radius: 9px;
+  background: transparent;
+  color: var(--ink-soft);
+  font-size: 0.85rem;
+  font-weight: 700;
+  line-height: 1.35;
+}
+
+.groups button[aria-checked="true"] {
+  background: var(--accent);
+  color: #fff;
+}
+
+.subtypes {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 4px;
+}
+
+.subtypes button,
+.setChips button {
+  border: 2px solid var(--line);
+  background: var(--surface);
+}
+
+.subtypes button[aria-checked="true"],
+.setChips button[aria-checked="true"] {
+  border-color: var(--accent);
+  color: var(--accent);
+  box-shadow: 0 0 0 2px var(--accent-soft);
+}
+
+.setChips {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 4px;
+}
+
+.todo {
+  margin: 0;
+  padding: 8px 12px;
+  border-inline-start: 4px solid var(--accent);
+  background: var(--accent-soft);
+  border-radius: 8px;
+  line-height: 1.8;
+}
+
+.example {
+  margin: 0;
+  font-size: 0.88rem;
+  color: var(--ink-soft);
+  line-height: 1.8;
+}
+
+.setBar {
+  display: flex;
+  justify-content: space-between;
+  gap: 8px;
+  font-weight: 700;
+}
+
+/* End-of-set summary */
+.summary {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.stats {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 6px;
+  margin: 0;
+}
+
+.stats div {
+  padding: 8px 10px;
+  border: 2px solid var(--line);
+  border-radius: 12px;
+  background: var(--surface);
+}
+
+.stats dt {
+  font-size: 0.8rem;
+  color: var(--ink-soft);
+}
+
+.stats dd {
+  margin: 0;
+  font-size: 1.3rem;
+  font-weight: 800;
+}
+
+.log {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  font-size: 0.9rem;
+}
+
+.log li {
+  display: flex;
+  gap: 8px;
+  align-items: center;
+}
+
+.log [data-ok="true"] {
+  color: #1f9d55;
+  font-weight: 800;
+}
+
+.log [data-ok="false"] {
+  color: #d64545;
+  font-weight: 800;
+}
+
+/* Inside an option the whole row is the button, so its digit boxes may be narrower. */
+.option .codeSlot {
+  width: 42px;
+}
+
+@media (max-width: 900px) {
+  .taskStage {
+    padding: 8px;
+  }
+  .option .codeSlot {
+    width: 36px;
+  }
+  .option {
+    gap: 6px;
+    padding: 4px 6px;
+  }
+  .match {
+    gap: 8px;
+  }
+  .groupBtn {
+    padding: 4px;
+  }
+  .strings {
+    gap: 10px 12px;
+  }
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .pairRow,
+  .cell,
+  .groupBtn,
+  .option,
+  button.digit {
+    transition: background-color 0.15s, border-color 0.15s;
+  }
+}
+
+/* The question picker folds away: the question comes first. */
+.picker {
+  border: 2px solid var(--line);
+  border-radius: 12px;
+  background: var(--surface);
+}
+
+.picker > summary {
+  min-height: 48px;
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 4px 8px;
+  padding: 6px 12px;
+  cursor: pointer;
+  font-weight: 700;
+  font-size: 0.92rem;
+  list-style: none;
+}
+
+.picker > summary::-webkit-details-marker {
+  display: none;
+}
+
+.picker[open] > summary {
+  border-bottom: 2px solid var(--line);
+}
+
+.picker > :not(summary) {
+  margin: 8px;
+}
+
+.change {
+  margin-inline-start: auto;
+  padding: 2px 10px;
+  border-radius: 8px;
+  background: var(--accent-soft);
+  color: var(--accent);
+  font-size: 0.85rem;
+}
+
+.change::after {
+  content: " ▾";
+}
+
+.picker[open] .change::after {
+  content: " ▴";
+}

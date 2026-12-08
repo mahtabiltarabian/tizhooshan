@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { countSlips, makeSpeedQuestion, relation, type Level, type SpeedQuestionType } from "@/generators/speed";
 import { itemSlips, makeMentalQuestion } from "@/generators/mental";
+import { makeTaskQuestion, TASK_TYPES, taskSlips } from "@/generators/speed-tasks";
 import { SPEED_ADAPTER } from "./adapter";
 import { SPEED_PRACTICE } from "./practice";
 
@@ -10,7 +11,7 @@ const SEEDS = Array.from({ length: 40 }, (_, i) => i * 37 + 1);
 describe("speed adapter", () => {
   it("agrees with its practice data", () => {
     expect(SPEED_ADAPTER.types).toEqual(SPEED_PRACTICE.types);
-    expect(SPEED_ADAPTER.types.map((t) => t.key)).toEqual([...TYPES, "mental"]);
+    expect(SPEED_ADAPTER.types.map((t) => t.key)).toEqual([...TYPES, "mental", ...TASK_TYPES]);
   });
 
   it("grades answers and slips, and every tag has words", () => {
@@ -65,6 +66,45 @@ describe("speed adapter", () => {
         expect(hints).toHaveLength(3);
         const fa = (n: number) => String(n).replace(/\d/g, (d) => "۰۱۲۳۴۵۶۷۸۹"[Number(d)]);
         for (const h of hints) expect(h.split(/\s/)).not.toContain(fa(q.answer as number));
+      }
+  });
+});
+
+describe("newer speed tasks in the adapter", () => {
+  const fa = (n: number | string) => String(n).replace(/\d/g, (d) => "۰۱۲۳۴۵۶۷۸۹"[Number(d)]);
+  it.each(TASK_TYPES.map((t) => [t]))("%s: grades the answer and every slip, and every tag has words", (type) => {
+    for (const level of [1, 2, 3] as Level[])
+      for (const seed of SEEDS) {
+        const q = makeTaskQuestion(type, level, seed);
+        expect(SPEED_ADAPTER.grade(type, level, seed, q.answer)).toBe("right");
+        for (const [tag, v] of taskSlips(q)) {
+          expect(SPEED_ADAPTER.grade(type, level, seed, v)).toBe(tag);
+          expect(SPEED_ADAPTER.tags[tag]).toBeTruthy();
+        }
+        expect(SPEED_ADAPTER.grade(type, level, seed, null)).toBe("other");
+      }
+  });
+
+  it.each(TASK_TYPES.map((t) => [t]))("%s: three hints and a short Persian solution that names the real answer", (type) => {
+    for (const level of [1, 2, 3] as Level[])
+      for (const seed of SEEDS) {
+        const q = makeTaskQuestion(type, level, seed);
+        const hints = SPEED_ADAPTER.hints(type, level, seed);
+        expect(hints).toHaveLength(3);
+        for (const h of hints) {
+          expect(h.trim().length).toBeGreaterThan(5);
+          expect(h).not.toMatch(/[0-9]/);
+        }
+        const s = SPEED_ADAPTER.solution(type, level, seed);
+        expect(s.startsWith("جواب:")).toBe(true);
+        expect(s.length).toBeLessThanOrEqual(300);
+        expect(s).not.toMatch(/[0-9]/);
+        if (q.type === "pairs") expect(s).toContain(q.answer.map((i) => fa(i + 1)).at(-1)!);
+        if (q.type === "letters") expect(s).toContain(`جواب: ${fa(q.answer.length)} تا`);
+        if (q.type === "code") expect(s).toContain(q.answer.split("").map(fa).join("، "));
+        if (q.type === "strings") for (const i of q.answer) expect(s).toContain(`رقم ${fa(i + 1)} از چپ`);
+        // Hints never give the whole answer of a code away.
+        if (q.type === "code") for (const h of hints) expect(h).not.toContain(q.answer.split("").map(fa).join("، "));
       }
   });
 });

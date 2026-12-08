@@ -4,7 +4,10 @@
 // clock. Show me: the row-by-row scan, comparing each shape with the target.
 // Try it: timed questions; the clock counts up and never runs out.
 // Mental arithmetic ("mental") is the fourth question type: a card of six
-// sums; show me works through each with a shortcut.
+// sums; show me works through each with a shortcut. Five more tasks
+// (speed-tasks.ts: pairs, match, letters, strings, code) are drawn in HTML
+// (TaskBoards.tsx). A timed set strings 5 or 10 questions together and
+// ends with a summary: right, wrong, time and accuracy.
 
 import Link from "next/link";
 import { useEffect, useMemo, useState } from "react";
@@ -12,6 +15,7 @@ import { Board } from "@/engine-2d/Board";
 import { newSeed } from "@/generators/random";
 import { countSlips, makeSpeedQuestion, relation, sameGlyph, speedMistake, type Level, type SpeedQuestion, type SpeedQuestionType, type SpeedTag } from "@/generators/speed";
 import { itemsRight, makeMentalQuestion, mentalMistake, MENTAL_ITEMS, type MentalTag } from "@/generators/mental";
+import { isTaskType, makeTaskQuestion, taskMistake, TASK_TYPES, type TaskTag, type TaskType } from "@/generators/speed-tasks";
 import { practiceCheck, usePractice } from "@/practice/bridge";
 import { setClassroom as applyClassroom, useClassroom } from "@/toolkit/classroom";
 import { NumberPad } from "@/toolkit/NumberPad";
@@ -25,10 +29,35 @@ import { GlyphGrid, TargetCard, type CellMark } from "./Pictures";
 import { MentalCard, mentalView } from "./MentalCard";
 import { itemText, ltr, MENTAL_FEEDBACK, MENTAL_LEVEL_NOTE, slipOf, worked } from "./mentalText";
 import { SPEED_TYPE_LABEL } from "./practice";
+import { emptyTask, TaskBoard, taskProgress, taskReady, taskResponse, type TaskState } from "./TaskBoards";
+import { TASK_EXAMPLE, TASK_LEVEL_NOTE, taskFeedback, taskTodo } from "./taskText";
+import css from "./speed.module.css";
 
 type Mode = "explore" | "show" | "try";
-type ToolType = SpeedQuestionType | "mental";
-type Answer = number[] | number | (number | null)[];
+type ToolType = SpeedQuestionType | "mental" | TaskType;
+type Answer = unknown;
+type GridType = SpeedQuestionType;
+const gridType = (t: ToolType): GridType => (t === "count" || t === "differ" ? t : "find");
+
+/** The question picker: three groups, then the kinds in the group. */
+const GROUPS: { label: string; types: ToolType[] }[] = [
+  { label: "جست‌وجو", types: ["find", "count", "differ", "letters"] },
+  { label: "مقایسه", types: ["pairs", "match", "strings"] },
+  { label: "رمز و حساب", types: ["code", "mental"] },
+];
+const groupOf = (t: ToolType) => GROUPS.findIndex((g) => g.types.includes(t));
+
+/** A timed set: how many questions, and the kinds a mixed set cycles through. */
+type SetLen = 0 | 5 | 10;
+const MIX: ToolType[] = ["find", "pairs", "letters", "strings", "count", "match", "code", "differ"];
+interface SetEntry {
+  type: ToolType;
+  ok: boolean;
+  ms: number;
+}
+
+/** Explore: the shape grid, or one of the newer tasks, with no clock. */
+type ExKind = "grid" | TaskType;
 const isType = (t: string): t is ToolType => t in SPEED_TYPE_LABEL;
 const emptyCard = () => Array<number | null>(MENTAL_ITEMS).fill(null);
 
@@ -46,6 +75,10 @@ export function SpeedTool() {
   const [exTaps, setExTaps] = useState<number[]>([]);
   const [reveal, setReveal] = useState(false);
   const exQ = useMemo(() => makeSpeedQuestion("find", exLevel, exSeed), [exLevel, exSeed]);
+  const [exKind, setExKind] = useState<ExKind>("grid");
+  const exT = useMemo(() => (exKind === "grid" ? null : makeTaskQuestion(exKind, exLevel, exSeed)), [exKind, exLevel, exSeed]);
+  const [exTsRaw, setExTs] = useState<TaskState | null>(null);
+  const exTs = exT ? (exTsRaw ?? emptyTask(exT)) : null;
 
   // Show me: the scan, one row at a time.
   const [scan, setScan] = useState(0);
@@ -71,8 +104,16 @@ export function SpeedTool() {
   const [started, setStarted] = useState(0);
   const [took, setTook] = useState(0);
   const [tick, setTick] = useState(0);
-  const q = useMemo(() => makeSpeedQuestion(type === "mental" ? "find" : type, level, seed), [type, level, seed]);
+  const q = useMemo(() => makeSpeedQuestion(gridType(type), level, seed), [type, level, seed]);
   const mq = useMemo(() => (type === "mental" ? makeMentalQuestion(level, seed) : null), [type, level, seed]);
+  const tq = useMemo(() => (isTaskType(type) ? makeTaskQuestion(type, level, seed) : null), [type, level, seed]);
+  const [tsRaw, setTs] = useState<TaskState | null>(null);
+  const ts = tq ? (tsRaw ?? emptyTask(tq)) : null;
+  // Timed set
+  const [setLen, setSetLen] = useState<SetLen>(0);
+  const [mix, setMix] = useState(false);
+  const [log, setLog] = useState<SetEntry[]>([]);
+  const [pickerOpen, setPickerOpen] = useState(false);
   const [mVals, setMVals] = useState<(number | null)[]>(emptyCard);
   const [mSel, setMSel] = useState<number | null>(0);
 
@@ -84,6 +125,7 @@ export function SpeedTool() {
     setCount("");
     setMVals(emptyCard());
     setMSel(0);
+    setTs(null);
     setChecked(null);
     setStarted(Date.now());
     setTook(0);
@@ -91,6 +133,7 @@ export function SpeedTool() {
 
   const practice = usePractice(SPEED_ADAPTER, (t, l, s) => {
     setMode("try");
+    setSetLen(0);
     fresh(isType(t) ? t : "find", l === 1 || l === 2 || l === 3 ? l : 1, s);
   });
 
@@ -134,14 +177,28 @@ export function SpeedTool() {
     if (m === "try") fresh(type, level, seed);
   };
 
+  const gradeOf = (answer: Answer): SpeedTag | MentalTag | TaskTag => (tq ? taskMistake(tq, answer) : mq ? mentalMistake(mq, answer) : speedMistake(q, answer));
+
   const check = () => {
-    const answer: Answer = type === "mental" ? [...mVals] : type === "count" ? Number(count) : taps.length === 1 && type === "differ" ? taps[0] : [...taps].sort((a, b) => a - b);
+    const answer: Answer = tq && ts ? taskResponse(tq, ts) : type === "mental" ? [...mVals] : type === "count" ? Number(count) : taps.length === 1 && type === "differ" ? taps[0] : [...taps].sort((a, b) => a - b);
+    const ms = Date.now() - started;
     setChecked(answer);
-    setTook(Date.now() - started);
+    setTook(ms);
+    if (setLen && log.length < setLen) setLog([...log, { type, ok: gradeOf(answer) === "right", ms }]);
     void practiceCheck(SPEED_ADAPTER, answer);
   };
 
-  const tag: SpeedTag | MentalTag | null = checked === null ? null : mq ? mentalMistake(mq, checked) : speedMistake(q, checked);
+  /** Start a timed set (0: single questions again). */
+  const startSet = (len: SetLen, mixed = mix) => {
+    setSetLen(len);
+    setMix(mixed);
+    setLog([]);
+    fresh(len && mixed ? MIX[0] : type, level);
+  };
+  const nextInSet = () => fresh(mix ? MIX[(log.length) % MIX.length] : type, level);
+  const setOver = setLen > 0 && log.length >= setLen;
+
+  const tag: SpeedTag | MentalTag | TaskTag | null = checked === null ? null : gradeOf(checked);
   const exam = practice.exam;
   const done = checked !== null;
   const reviewMarks = done && !exam;
@@ -175,7 +232,11 @@ export function SpeedTool() {
   };
 
   let board: React.ReactNode;
-  if (mode === "try" && mq) {
+  if (mode === "try" && tq && ts) {
+    board = <TaskBoard q={tq} s={ts} onChange={done ? undefined : setTs} review={reviewMarks} />;
+  } else if (mode === "explore" && exT && exTs) {
+    board = <TaskBoard q={exT} s={exTs} onChange={reveal ? undefined : setExTs} review={reveal} />;
+  } else if (mode === "try" && mq) {
     board = (
       <Board view={mentalView(MENTAL_ITEMS)} imageName="mental" label="حساب‌های ذهنی">
         <MentalCard q={mq} vals={mVals} selected={done ? null : mSel} onSelect={done ? undefined : setMSel} marks={mMarks} />
@@ -223,6 +284,7 @@ export function SpeedTool() {
   const exRight = exTaps.filter((i) => sameGlyph(exQ.grid[i], exQ.target)).length;
   const exTotal = (exQ.answer as number[]).length;
   const elapsed = done ? took : Math.max(0, tick - started);
+  const setTotal = log.reduce((t, e) => t + e.ms, 0);
   const scanText =
     mode === "show"
       ? scan === 0
@@ -304,8 +366,11 @@ export function SpeedTool() {
           <p className={styles.stepText} style={{ margin: 0 }}>
             {mode === "try" ? (
               <>
-                ⏱ {seconds(elapsed)} ثانیه {done ? "" : "· عجله نکن؛ دقت مهم‌تر است"}
+                {setLen > 0 && `سؤال ${fa(Math.min(setLen, log.length + (done ? 0 : 1)))} از ${fa(setLen)}؛ `}⏱ {seconds(elapsed)} ثانیه
+                {setLen > 0 && ` (کل دور: ${seconds(setTotal + (done ? 0 : elapsed))} ثانیه)`} {done ? "" : "؛ عجله نکن، دقت مهم‌تر است"}
               </>
+            ) : exT && exTs ? (
+              taskProgress(exT, exTs)
             ) : (
               `${fa(exTaps.length)} شکل را علامت زدی.`
             )}
@@ -324,6 +389,28 @@ export function SpeedTool() {
             </button>
           </div>
         )}
+        {mode === "explore" && (
+          <label className={styles.note} style={{ display: "flex", flexDirection: "column", gap: 4, fontWeight: 700 }}>
+            چه کاری را تمرین کنی؟
+            <select
+              value={exKind}
+              onChange={(e) => {
+                setExKind(e.target.value as ExKind);
+                setExTaps([]);
+                setExTs(null);
+                setReveal(false);
+              }}
+              style={{ minHeight: 48, fontSize: "1rem", fontFamily: "inherit", borderRadius: 10, padding: "0 8px" }}
+            >
+              <option value="grid">همه شکل‌های مثل هدف را پیدا کن</option>
+              {TASK_TYPES.map((t) => (
+                <option key={t} value={t}>
+                  {SPEED_TYPE_LABEL[t]}
+                </option>
+              ))}
+            </select>
+          </label>
+        )}
         {mode !== "try" && (
           <>
             <div className={panel.chips} role="radiogroup" aria-label="سطح">
@@ -335,6 +422,7 @@ export function SpeedTool() {
                   onClick={() => {
                     setExLevel(l);
                     setExTaps([]);
+                    setExTs(null);
                     setReveal(false);
                     setScan(mode === "show" ? 0 : exQ.rows);
                     setPlaying(false);
@@ -346,14 +434,32 @@ export function SpeedTool() {
               ))}
             </div>
             <p className={styles.note}>
-              {mode === "show" && showArea === "mental" ? MENTAL_LEVEL_NOTE[exLevel] : exLevel === 1 ? "سطح ۱: شکل‌های متفاوت." : exLevel === 2 ? "سطح ۲: همان شکل، چرخیده؛ فقط جهتِ درست حساب است." : "سطح ۳: چرخیده و آینه‌ای (برعکس)؛ آینه‌ای همان شکل نیست."}
+              {mode === "explore" && exT
+                ? TASK_LEVEL_NOTE[exT.type][exLevel]
+                : mode === "show" && showArea === "mental"
+                  ? MENTAL_LEVEL_NOTE[exLevel]
+                  : exLevel === 1
+                    ? "سطح ۱: شکل‌های متفاوت."
+                    : exLevel === 2
+                      ? "سطح ۲: همان شکل، چرخیده؛ فقط جهتِ درست حساب است."
+                      : "سطح ۳: چرخیده و آینه‌ای (برعکس)؛ آینه‌ای همان شکل نیست."}
             </p>
           </>
         )}
 
         {mode === "explore" && (
           <>
-            <h2>همه شکل‌هایی را که درست مثل هدف‌اند علامت بزن</h2>
+            {exT ? (
+              <>
+                <p className={css.todo}>
+                  <b>چه کار باید بکنی؟ </b>
+                  {taskTodo(exT)}
+                </p>
+                <p className={css.example}>{TASK_EXAMPLE[exT.type]}</p>
+              </>
+            ) : (
+              <h2>همه شکل‌هایی را که درست مثل هدف‌اند علامت بزن</h2>
+            )}
             <p className={styles.note}>اینجا ساعت نیست. وقتی تمام شد «ببینم» را بزن.</p>
             <div className={styles.row}>
               <button className={styles.toggle} aria-pressed={reveal} onClick={() => setReveal(!reveal)}>
@@ -364,15 +470,21 @@ export function SpeedTool() {
                 onClick={() => {
                   setExSeed(newSeed());
                   setExTaps([]);
+                  setExTs(null);
                   setReveal(false);
                 }}
               >
-                شبکه تازه
+                نمونه تازه
               </button>
             </div>
-            {reveal && (
+            {reveal && !exT && (
               <p className={`${styles.status} ${exRight === exTotal && exTaps.length === exTotal ? styles.good : styles.info}`}>
                 {fa(exRight)} از {fa(exTotal)} را پیدا کردی{exTaps.length > exRight ? `؛ ${fa(exTaps.length - exRight)} علامت (✗) روی شکل چرخیده یا آینه‌ای یا دیگر است` : ""}. علامت «؟» یعنی جا افتاده.
+              </p>
+            )}
+            {reveal && exT && exTs && (
+              <p className={`${styles.status} ${taskMistake(exT, taskResponse(exT, exTs)) === "right" ? styles.good : styles.info}`}>
+                {taskMistake(exT, taskResponse(exT, exTs)) === "right" ? "✓ همه درست!" : "علامت‌ها را ببین: ✓ درست، ✗ نادرست، «؟» جاافتاده."}
               </p>
             )}
           </>
@@ -400,66 +512,186 @@ export function SpeedTool() {
             <h2>جست‌وجوی منظم</h2>
             <p className={styles.note}>چشم‌ها اگر بی‌نظم بگردند، چند شکل را دو بار می‌بینند و چند تا را هیچ‌وقت. نوار زرد ردیف به ردیف جلو می‌رود و در هر ردیف فقط شکل‌هایی که درست مثل هدف‌اند علامت ✓ می‌خورند.</p>
             <p className={styles.note}>برای مقایسه، به یک جزء کوچک نگاه کن (مثلاً بازوی کوتاه پرچم): در هدف به کدام طرف است؟</p>
+            <p className={styles.note}>همین روش برای همه کارهای سرعتی خوب است: جدول حرف‌ها را ردیف به ردیف بگرد، دو عدد بلند را سه‌رقم سه‌رقم مقایسه کن، و دو کد را نویسه به نویسه.</p>
           </>
         )}
 
         {mode === "try" && (
           <div className={panel.panel}>
-            <div className={panel.types} role="radiogroup" aria-label="نوع پرسش" data-practice-hide>
-              {(Object.keys(SPEED_TYPE_LABEL) as ToolType[]).map((t) => (
-                <button key={t} role="radio" aria-checked={type === t} onClick={() => fresh(t, level)}>
-                  {SPEED_TYPE_LABEL[t]}
-                </button>
-              ))}
-            </div>
-            <div className={panel.chips} role="radiogroup" aria-label="سطح" data-practice-hide>
-              {([1, 2, 3] as Level[]).map((l) => (
-                <button key={l} role="radio" aria-checked={level === l} onClick={() => fresh(type, l)}>
-                  سطح {fa(l)}
-                </button>
-              ))}
-            </div>
-
-            <p className={panel.prompt}>
-              {type === "mental"
-                ? "هر حساب را در ذهن انجام بده و جوابش را بنویس: خانه جواب را بزن، بعد عدد را."
-                : type === "find"
-                ? "روی همه شکل‌هایی بزن که درست مثل هدف‌اند (نه چرخیده، نه آینه‌ای)."
-                : type === "count"
-                  ? "چند شکل درست مثل هدف هست؟"
-                  : "یکی از شکل‌ها با بقیه فرق دارد. رویش بزن."}
-            </p>
-
-            {type === "count" && <NumberPad value={count} onChange={setCount} disabled={done} />}
-            {type === "mental" && !done && (
-              <>
-                <NumberPad value={mSel !== null && mVals[mSel] !== null ? String(mVals[mSel]) : ""} onChange={typeIn} disabled={mSel === null} />
-                <p className={panel.hint}>
-                  {fa(mVals.filter((v) => v !== null).length)} از {fa(MENTAL_ITEMS)} جواب نوشته شده.{" "}
-                  <button className={panel.secondary} style={{ display: "inline-block", width: "auto", padding: "4px 12px" }} onClick={nextEmpty}>
-                    خانه بعد
+            <details className={css.picker} open={pickerOpen} onToggle={(e) => setPickerOpen((e.target as HTMLDetailsElement).open)} data-practice-hide>
+              <summary>
+                نوع سؤال: {SPEED_TYPE_LABEL[type]}، سطح {fa(level)}
+                {setLen > 0 ? `، دور ${fa(setLen)}تایی${mix ? " (قاطی)" : ""}` : ""} <span className={css.change}>عوض کن</span>
+              </summary>
+              <div className={css.groups} role="radiogroup" aria-label="دسته پرسش">
+                {GROUPS.map((g, i) => (
+                  <button key={g.label} role="radio" aria-checked={groupOf(type) === i} onClick={() => groupOf(type) !== i && fresh(g.types[0], level)}>
+                    {g.label}
                   </button>
-                </p>
+                ))}
+              </div>
+              <div className={css.subtypes} role="radiogroup" aria-label="نوع پرسش">
+                {GROUPS[groupOf(type)].types.map((t) => (
+                  <button key={t} role="radio" aria-checked={type === t} onClick={() => (setMix(false), fresh(t, level))}>
+                    {SPEED_TYPE_LABEL[t]}
+                  </button>
+                ))}
+              </div>
+              <div className={panel.chips} role="radiogroup" aria-label="سطح">
+                {([1, 2, 3] as Level[]).map((l) => (
+                  <button key={l} role="radio" aria-checked={level === l} onClick={() => fresh(type, l)}>
+                    سطح {fa(l)}
+                  </button>
+                ))}
+              </div>
+              {tq && <p className={css.example}>{TASK_LEVEL_NOTE[tq.type][level]}</p>}
+              <p className={css.example} style={{ fontWeight: 700 }}>
+                دور زمان‌دار: چند سؤال پشت سر هم، و در آخر کارنامه (درست، نادرست، زمان، دقت).
+              </p>
+              <div className={css.setChips} role="radiogroup" aria-label="دور زمان‌دار">
+                {([0, 5, 10] as SetLen[]).map((n) => (
+                  <button key={n} role="radio" aria-checked={setLen === n} onClick={() => startSet(n)}>
+                    {n ? `دور ${fa(n)}تایی` : "تک‌سؤال"}
+                  </button>
+                ))}
+              </div>
+              {setLen > 0 && (
+                <div className={css.setChips} role="radiogroup" aria-label="نوع‌های دور" style={{ gridTemplateColumns: "1fr 1fr" }}>
+                  <button role="radio" aria-checked={!mix} onClick={() => startSet(setLen, false)}>
+                    فقط همین نوع
+                  </button>
+                  <button role="radio" aria-checked={mix} onClick={() => startSet(setLen, true)}>
+                    نوع‌های قاطی
+                  </button>
+                </div>
+              )}
+            </details>
+
+            {setOver && done ? (
+              <SetSummary log={log} onAgain={() => startSet(setLen)} />
+            ) : (
+              <>
+                {tq && ts ? (
+                  <>
+                    <p className={css.todo}>
+                      <b>چه کار باید بکنی؟ </b>
+                      {taskTodo(tq)}
+                    </p>
+                    <p className={css.example}>{TASK_EXAMPLE[tq.type]}</p>
+                    {!done && <p className={panel.hint}>{taskProgress(tq, ts)}</p>}
+                  </>
+                ) : (
+                  <p className={css.todo}>
+                    <b>چه کار باید بکنی؟ </b>
+                    {type === "mental"
+                      ? "هر حساب را در ذهن انجام بده و جوابش را بنویس: خانه جواب را بزن، بعد عدد را."
+                      : type === "find"
+                        ? "روی همه شکل‌هایی بزن که درست مثل هدف‌اند (نه چرخیده، نه آینه‌ای)."
+                        : type === "count"
+                          ? "بشمار چند شکل درست مثل هدف هست (نه چرخیده، نه آینه‌ای) و عددش را بنویس."
+                          : "همه شکل‌ها مثل هم‌اند جز یکی. همان یکی را پیدا کن و رویش بزن."}
+                  </p>
+                )}
+
+                {type === "count" && <NumberPad value={count} onChange={setCount} disabled={done} />}
+                {type === "mental" && !done && (
+                  <>
+                    <NumberPad value={mSel !== null && mVals[mSel] !== null ? String(mVals[mSel]) : ""} onChange={typeIn} disabled={mSel === null} />
+                    <p className={panel.hint}>
+                      {fa(mVals.filter((v) => v !== null).length)} از {fa(MENTAL_ITEMS)} جواب نوشته شده.{" "}
+                      <button className={panel.secondary} style={{ display: "inline-block", width: "auto", padding: "4px 12px" }} onClick={nextEmpty}>
+                        خانه بعد
+                      </button>
+                    </p>
+                  </>
+                )}
+                {type === "find" && !done && <p className={panel.hint}>{fa(taps.length)} شکل علامت زدی. برای برداشتن علامت، دوباره بزن.</p>}
+
+                {!done && (
+                  <button className={panel.secondary} disabled={tq && ts ? !taskReady(tq, ts) : type === "mental" ? mVals.includes(null) : type === "count" ? !count : taps.length === 0} onClick={check}>
+                    بررسی
+                  </button>
+                )}
+
+                {done && !exam && tag && tq && <TaskFeedbackLine fb={taskFeedback(tq, tag as TaskTag, seconds(took))} />}
+                {done && !exam && tag && mq && <MentalFeedback q={mq} vals={mVals} tag={tag as MentalTag} took={took} />}
+                {done && !exam && tag && !mq && !tq && <Feedback q={q} tag={tag as SpeedTag} took={took} answer={checked as number[] | number} />}
+
+                {setLen > 0 && done ? (
+                  <button className={panel.next} onClick={nextInSet}>
+                    سؤال بعد ({fa(log.length + 1)} از {fa(setLen)})
+                  </button>
+                ) : (
+                  <button className={panel.next} onClick={() => fresh()}>
+                    نمونه تازه
+                  </button>
+                )}
               </>
             )}
-            {type === "find" && !done && <p className={panel.hint}>{fa(taps.length)} شکل علامت زدی. برای برداشتن علامت، دوباره بزن.</p>}
-
-            {!done && (
-              <button className={panel.secondary} disabled={type === "mental" ? mVals.includes(null) : type === "count" ? !count : taps.length === 0} onClick={check}>
-                بررسی
-              </button>
-            )}
-
-            {done && !exam && tag && mq && <MentalFeedback q={mq} vals={mVals} tag={tag as MentalTag} took={took} />}
-            {done && !exam && tag && !mq && <Feedback q={q} tag={tag as SpeedTag} took={took} answer={checked as number[] | number} />}
-
-            <button className={panel.next} onClick={() => fresh()}>
-              نمونه تازه
-            </button>
           </div>
         )}
       </aside>
     </main>
+  );
+}
+
+function TaskFeedbackLine({ fb }: { fb: { tone: "good" | "turned" | "bad"; text: string } }) {
+  return (
+    <p className={`${panel.feedback} ${panel[fb.tone]}`} role="status" aria-live="polite">
+      <span className={panel.icon}>{fb.tone === "good" ? "✓" : fb.tone === "turned" ? "↻" : "✗"}</span> {fb.text}
+    </p>
+  );
+}
+
+/** The end of a timed set: right, wrong, time, accuracy, and each question. */
+function SetSummary({ log, onAgain }: { log: SetEntry[]; onAgain: () => void }) {
+  const right = log.filter((e) => e.ok).length;
+  const total = log.reduce((t, e) => t + e.ms, 0);
+  const accuracy = Math.round((100 * right) / log.length);
+  const advice =
+    accuracy < 70
+      ? "دقت از سرعت مهم‌تر است: دور بعد آرام‌تر برو و هر مورد را با دقت مقایسه کن."
+      : accuracy < 100
+        ? "خوب بود! جاهایی را که ✗ خورده ببین؛ بیشترشان شکل یا نویسه‌ی شبیه بوده‌اند."
+        : "عالی! همه درست. دور بعد سطح بالاتر را امتحان کن یا سعی کن زمانت کوتاه‌تر شود.";
+  return (
+    <section className={css.summary} aria-label="کارنامه دور" role="status">
+      <h2 style={{ margin: 0 }}>پایان دور: کارنامه</h2>
+      <dl className={css.stats}>
+        <div>
+          <dt>✓ درست</dt>
+          <dd>{fa(right)}</dd>
+        </div>
+        <div>
+          <dt>✗ نادرست</dt>
+          <dd>{fa(log.length - right)}</dd>
+        </div>
+        <div>
+          <dt>⏱ زمان کل</dt>
+          <dd>{seconds(total)} ثانیه</dd>
+        </div>
+        <div>
+          <dt>دقت</dt>
+          <dd>{fa(accuracy)}٪</dd>
+        </div>
+      </dl>
+      <p className={css.example}>به‌طور میانگین {seconds(total / log.length)} ثانیه برای هر سؤال.</p>
+      <p className={css.example}>{advice}</p>
+      <ol className={css.log}>
+        {log.map((e, i) => (
+          <li key={i}>
+            <span data-ok={e.ok ? "true" : "false"}>{e.ok ? "✓" : "✗"}</span>
+            <span>
+              {fa(i + 1)}. {SPEED_TYPE_LABEL[e.type]}
+            </span>
+            <span style={{ marginInlineStart: "auto" }}>{seconds(e.ms)} ثانیه</span>
+          </li>
+        ))}
+      </ol>
+      <button className={panel.next} onClick={onAgain}>
+        دور تازه
+      </button>
+    </section>
   );
 }
 
