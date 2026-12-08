@@ -6,14 +6,9 @@ import { Board } from "@/engine-2d/Board";
 import {
   makePuzzleQuestion,
   moveCells,
-  normalize,
   PIECES,
-  polyTris,
   SIMPLE_SET,
-  simpleFigures,
-  solveOnce,
   TANGRAM,
-  tangramFigures,
   type Level,
   type PieceKind,
   type Placement,
@@ -32,16 +27,21 @@ import { guidesOf, movePlacement, SMALL_SPOT, SMALL_TRAY, SMALL_VIEW, targetSpot
 import { blendPose, flipPose, PieceG, pieceColor, poseOf, posePt, SheetG, turnPose, type Pose } from "./Pictures";
 import { poseTris, PuzzleBoard, snapPose, type BoardPiece, type BoardTarget } from "./PuzzleBoard";
 import { MOVE_TEXT, PUZZLE_TYPE_LABEL, PuzzleTryPanel } from "./PuzzleTryPanel";
+import { BIG_SET, loadMyShadows, randomShadow, setShadows, shadowFromPoses, storeMyShadows, type SavedShadow, type SetName, type Shadow } from "./shadows";
+import { PUZZLE_TIPS, TipBox } from "./Tips";
 
 type Mode = "explore" | "show" | "try";
 type Area = "puzzle" | "sheets";
-type SetName = "tangram" | "simple";
 
-/** Piece sets for explore; "show me" uses the one chosen there. `figures`: the shadows that set fills. */
-const SETS: Record<SetName, { label: string; kinds: PieceKind[]; figures: () => { name: string; poly: [number, number][] }[]; showName: string }> = {
-  tangram: { label: "تانگرام (۷ قطعه)", kinds: TANGRAM, figures: tangramFigures, showName: "تانگرام" },
-  simple: { label: "قطعه‌های ساده", kinds: SIMPLE_SET, figures: simpleFigures, showName: "ساده" },
+/** Piece sets for explore; "show me" uses the one chosen there. */
+const SETS: Record<SetName, { label: string; kinds: PieceKind[]; showName: string }> = {
+  tangram: { label: "تانگرام ۷ تایی", kinds: TANGRAM, showName: "تانگرام" },
+  simple: { label: "ساده ۸ تایی", kinds: SIMPLE_SET, showName: "ساده" },
+  big: { label: "بیشتر ۱۳ تایی", kinds: BIG_SET, showName: "بیشتر" },
 };
+
+/** The list of shadows: two to a row so long names fit, each a full finger high. */
+const SHADOW_GRID = { gridTemplateColumns: "repeat(2, minmax(0, 1fr))", gridAutoRows: "minmax(48px, auto)" } as const;
 
 
 /** Pair each piece with a solution placement of the same kind. */
@@ -92,7 +92,8 @@ export function PuzzleTool() {
     let frame = 0;
     const start = performance.now();
     const tick = (now: number) => {
-      const a = Math.min(1, (now - start) / run.ms);
+      // The first frame can carry a time from just before the start: never below 0.
+      const a = run.ms > 0 ? Math.min(1, Math.max(0, (now - start) / run.ms)) : 1;
       setF(run.from + (1 - run.from) * a);
       if (a < 1) frame = requestAnimationFrame(tick);
       else setRun(null);
@@ -108,7 +109,22 @@ export function PuzzleTool() {
   // Explore: puzzle
   const [area, setArea] = useState<Area>("puzzle");
   const [set, setSet] = useState<SetName>("tangram");
-  const figures = useMemo(() => SETS[set].figures(), [set]);
+  // The child's own shadows (kept on this device) and one fresh random shadow.
+  const [mine, setMine] = useState<SavedShadow[]>([]);
+  useEffect(() => {
+    const t = setTimeout(() => setMine(loadMyShadows()), 0);
+    return () => clearTimeout(t);
+  }, []);
+  const [fresh, setFresh] = useState<{ set: SetName; shadow: Shadow } | null>(null);
+  const [saveMsg, setSaveMsg] = useState<{ tone: "good" | "warn"; text: string } | null>(null);
+  const figures = useMemo<Shadow[]>(
+    () => [
+      ...setShadows(set),
+      ...mine.filter((m) => m.set === set).map((m) => ({ name: m.name, ids: m.ids, solution: m.solution, custom: true })),
+      ...(fresh && fresh.set === set ? [fresh.shadow] : []),
+    ],
+    [set, mine, fresh],
+  );
   const [figure, setFigure] = useState(0);
   const [guides, setGuides] = useState(false);
   const [step, setStep] = useState<45 | 90>(90);
@@ -119,10 +135,9 @@ export function PuzzleTool() {
 
   const figTarget = useMemo(() => {
     if (figure < 0 || !figures[figure]) return null;
-    const ids = normalize(polyTris(figures[figure].poly)).tris;
-    const spot = targetSpot(ids);
-    return { ids, spot, solution: solveOnce(ids, SETS[set].kinds, true)! };
-  }, [set, figure, figures]);
+    const { ids, solution } = figures[figure];
+    return { ids, spot: targetSpot(ids), solution };
+  }, [figure, figures]);
   const figSet = useMemo(() => new Set(figTarget ? figTarget.ids.map((id) => id + figTarget.spot[0] * 1024 + figTarget.spot[1] * 4) : []), [figTarget]);
   const exploreStatus = figTarget ? buildCheck(kinds, poses, figSet) : null;
 
@@ -130,8 +145,45 @@ export function PuzzleTool() {
     setSet(s);
     setPoses(trayPoses(SETS[s].kinds.map((kind) => ({ kind }))));
     setSelected(null);
+    setSaveMsg(null);
     // Each set has its own shadows: start on the first one, or stay free.
     setFigure((i) => (i < 0 ? i : 0));
+  };
+  const toTray = () => {
+    setPoses(trayPoses(kinds.map((kind) => ({ kind }))));
+    setSelected(null);
+  };
+  // A random shadow from all the pieces of the set; it goes at the end of the list.
+  const makeFresh = () => {
+    const shadow = randomShadow(set, newSeed());
+    if (!shadow) return;
+    setFresh({ set, shadow });
+    setFigure(setShadows(set).length + mine.filter((m) => m.set === set).length);
+    setSaveMsg(null);
+    toTray();
+  };
+  // The pieces as they lie become a new shadow, kept on this device.
+  const saveMine = () => {
+    const c = shadowFromPoses(kinds, poses);
+    if (!c.ok) return setSaveMsg({ tone: "warn", text: c.why });
+    const own = mine.filter((m) => m.set === set);
+    const name = `سایه من ${fa(own.length + 1)}`;
+    const next = [...mine, { set, name, ids: c.ids, solution: c.solution }];
+    const kept = storeMyShadows(next);
+    setMine(next);
+    setFigure(setShadows(set).length + own.length);
+    toTray();
+    setSaveMsg({
+      tone: "good",
+      text: `«${name}» ساخته شد و در فهرست سایه‌ها آمد. حالا قطعه‌ها برگشتند سر جایشان؛ دوباره بسازش یا بده دوستت بسازد.${kept ? "" : " (این مرورگر اجازه نگه‌داشتن نمی‌دهد؛ با بستن صفحه پاک می‌شود.)"}`,
+    });
+  };
+  const removeMine = (name: string) => {
+    const next = mine.filter((m) => !(m.set === set && m.name === name));
+    storeMyShadows(next);
+    setMine(next);
+    setFigure(0);
+    setSaveMsg(null);
   };
 
   // Explore: see-through sheets
@@ -192,7 +244,7 @@ export function PuzzleTool() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [buildDone]);
 
-  // Shareable links: #try=build&level=2&seed=7(&pick=1)(&solve), #show=puzzle-2, #show=simple-2 or #show=sheets, #f=0.5, #classroom
+  // Shareable links: #try=build&level=2&seed=7(&pick=1)(&solve), #show=puzzle-2, #show=simple-2, #show=big-2 or #show=sheets, #f=0.5, #classroom
   useEffect(() => {
     const params = new URLSearchParams(window.location.hash.slice(1));
     if (params.has("classroom")) applyClassroom(true);
@@ -217,9 +269,9 @@ export function PuzzleTool() {
         if (kind === "sheets") setArea("sheets");
         else {
           setArea("puzzle");
-          if (kind === "simple") {
-            setSet("simple");
-            setPoses(trayPoses(SIMPLE_SET.map((k) => ({ kind: k }))));
+          if (kind === "simple" || kind === "big") {
+            setSet(kind);
+            setPoses(trayPoses(SETS[kind].kinds.map((k) => ({ kind: k }))));
           }
           const i = Number(n);
           if (Number.isInteger(i) && i >= 0) setFigure(i);
@@ -260,9 +312,9 @@ export function PuzzleTool() {
   // Show me: the pieces chosen in explore build one of that set's shadows.
   const showKinds = kinds;
   const showFigure = figures[Math.min(Math.max(0, figure), figures.length - 1)];
-  const showIds = useMemo(() => normalize(polyTris(showFigure.poly)).tris, [showFigure]);
+  const showIds = showFigure.ids;
   const showSpot = targetSpot(showIds);
-  const showSolution = useMemo(() => solveOnce(showIds, showKinds, true)!, [showIds, showKinds]);
+  const showSolution = showFigure.solution;
 
   // ── Board ──
   let board: React.ReactNode;
@@ -291,7 +343,7 @@ export function PuzzleTool() {
     board = (
       <PuzzleBoard
         view={VIEW}
-        label="قطعه‌ها را بکش، با یک ضربه بچرخان، با دو ضربه برگردان"
+        label="قطعه‌ها را بکش، با یک ضربه یا دستگیره ↻ بچرخان، با دو ضربه یا دستگیره ⇋ برگردان"
         target={figTarget ? { ids: figTarget.ids, x: figTarget.spot[0], y: figTarget.spot[1], guides: guides ? guidesOf(figTarget.solution) : undefined } : undefined}
         pieces={pieces}
         onPose={(i, pose) => setPoses((ps) => ps.map((p, j) => (j === i ? pose : p)))}
@@ -555,15 +607,26 @@ export function PuzzleTool() {
               ))}
             </div>
             <h2 className={styles.progress}>۲. سایه</h2>
-            <div className={styles.choiceGrid} role="radiogroup" aria-label="سایه">
+            <div className={styles.choiceGrid} role="radiogroup" aria-label="سایه" style={SHADOW_GRID}>
               <button role="radio" aria-checked={figure < 0} onClick={() => setFigure(-1)}>
                 آزاد
               </button>
               {figures.map((fig, i) => (
-                <button key={fig.name} role="radio" aria-checked={figure === i} onClick={() => setFigure(i)}>
+                <button key={`${fig.custom ? "my-" : ""}${fig.name}`} role="radio" aria-checked={figure === i} onClick={() => (setFigure(i), setSaveMsg(null))}>
+                  {fig.custom ? "★ " : ""}
                   {fig.name}
                 </button>
               ))}
+            </div>
+            <div className={styles.row} style={{ marginTop: 8 }}>
+              <button className={styles.clear} onClick={makeFresh}>
+                یک سایه تازه بده
+              </button>
+              {figures[figure]?.custom && (
+                <button className={styles.clear} onClick={() => removeMine(figures[figure].name)}>
+                  پاک کردن «{figures[figure].name}»
+                </button>
+              )}
             </div>
             <div className={styles.row} style={{ marginTop: 8 }}>
               <button className={styles.toggle} aria-pressed={guides} onClick={() => setGuides(!guides)} disabled={!figTarget}>
@@ -573,23 +636,33 @@ export function PuzzleTool() {
                 چرخش {step === 45 ? "۴۵°" : "۹۰°"}
               </button>
             </div>
-            <p className={styles.note}>قطعه را بکش. یک ضربه: چرخش. دو ضربه پشت سر هم: برگرداندن (قرینه). قطعه‌ها روی نقطه‌ها می‌چسبند.</p>
+            <p className={styles.note}>
+              قطعه را با موس یا انگشت بکش. برای چرخاندن روی قطعه یک بار بزن، یا دستگیره گرد ↻ بالای قطعه انتخاب‌شده را بگیر و دور قطعه بچرخان؛ وقتی رها کنی صاف روی خط‌ها می‌نشیند. برای برگرداندن (قرینه) دو بار پشت سر هم روی قطعه بزن یا دستگیره ⇋ را بزن. دکمه‌های پایین صفحه هم همین کارها را می‌کنند.
+            </p>
             {exploreStatus && <p className={`${styles.status} ${exploreStatus.done ? styles.good : styles.info}`}>{exploreStatus.done ? "✓ " + exploreStatus.text : exploreStatus.text}</p>}
             {figTarget && (
               <button className={styles.clear} onClick={() => { setMode("show"); animate(8000); }}>
                 نشانم بده
               </button>
             )}
+            <TipBox tip={PUZZLE_TIPS.build} />
 
-            <h2 className={styles.progress}>هر چند شکل که می‌توانی بساز</h2>
+            <h2 className={styles.progress}>۳. سایه خودت را بساز</h2>
+            <p className={styles.note}>
+              «آزاد» را بزن و با همه قطعه‌ها یک شکل بساز: قطعه‌ها با ضلع به هم بچسبند، روی هم نیفتند و صاف باشند. بعد «سایه‌اش کن» را بزن؛ شکل تو با ★ به فهرست سایه‌ها اضافه می‌شود و روی همین دستگاه می‌ماند تا دوباره بسازی‌اش یا به دوستت بدهی.
+            </p>
             <div className={styles.row}>
-              <button className={styles.clear} onClick={() => setGallery((g) => [...g, kinds.map((kind, i) => ({ kind, pose: poses[i] }))])}>
-                این شکل را نگه دار
+              <button className={styles.clear} onClick={saveMine}>
+                سایه‌اش کن
               </button>
-              <button className={styles.clear} onClick={() => { setPoses(trayPoses(kinds.map((kind) => ({ kind })))); setSelected(null); }}>
+              <button className={styles.clear} onClick={() => setGallery((g) => [...g, kinds.map((kind, i) => ({ kind, pose: poses[i] }))])}>
+                عکسش را نگه دار
+              </button>
+              <button className={styles.clear} onClick={toTray}>
                 از نو
               </button>
             </div>
+            {saveMsg && <p className={`${styles.status} ${styles[saveMsg.tone]}`}>{saveMsg.text}</p>}
             {gallery.length > 0 && (
               <div className={styles.row} style={{ flexWrap: "wrap", gap: 6, marginTop: 8 }}>
                 {gallery.map((g, i) => (
@@ -622,22 +695,25 @@ export function PuzzleTool() {
             <button className={styles.clear} onClick={() => { setMode("show"); animate(4000); }}>
               نشانم بده
             </button>
+            <TipBox tip={PUZZLE_TIPS.overlay} />
           </>
         )}
 
         {mode === "show" && area === "puzzle" && (
           <>
             <h2>قطعه‌ها یکی‌یکی</h2>
-            <div className={styles.choiceGrid} role="radiogroup" aria-label="سایه">
+            <div className={styles.choiceGrid} role="radiogroup" aria-label="سایه" style={SHADOW_GRID}>
               {figures.map((fig, i) => (
-                <button key={fig.name} role="radio" aria-checked={Math.max(0, figure) === i} onClick={() => { setFigure(i); animate(8000); }}>
+                <button key={`${fig.custom ? "my-" : ""}${fig.name}`} role="radio" aria-checked={Math.max(0, figure) === i} onClick={() => { setFigure(i); animate(8000); }}>
+                  {fig.custom ? "★ " : ""}
                   {fig.name}
                 </button>
               ))}
             </div>
             <p className={styles.note}>
-              {fa(showKinds.length)} قطعه {SETS[set].showName} (همان دسته‌ای که در «کشف» انتخاب شده) آهسته سر جایشان می‌روند: اول قطعه‌های بزرگ. هر قطعه می‌چرخد و اگر لازم باشد برمی‌گردد. قطعه {fa(Math.min(showKinds.length, Math.floor(f * showKinds.length) + 1))} از {fa(showKinds.length)}.
+              {fa(showKinds.length)} قطعه {SETS[set].showName} (همان دسته‌ای که در «کشف» انتخاب شده) آهسته سر جایشان می‌روند: اول قطعه‌های بزرگ. هر قطعه می‌چرخد و اگر لازم باشد برمی‌گردد. قطعه {fa(Math.min(showKinds.length, Math.max(0, Math.floor(f * showKinds.length)) + 1))} از {fa(showKinds.length)}.
             </p>
+            <TipBox tip={PUZZLE_TIPS.build} open />
           </>
         )}
 
@@ -648,6 +724,7 @@ export function PuzzleTool() {
               {sheetMove === "none" ? "کاغذ ۲ آهسته روی کاغذ ۱ می‌رود." : `${MOVE_TEXT[sheetMove].replace("، بعد", "")}؛ بعد آهسته روی کاغذ ۱ می‌رود.`} هر خانه سیاهِ هر کدام، در نتیجه سیاه است.
             </p>
             <p className={styles.note}>نتیجه: {fa([...new Set([...sheetA, ...moveCells(sheetB, 4, sheetMove)])].length)} خانه سیاه.</p>
+            <TipBox tip={PUZZLE_TIPS.overlay} open />
           </>
         )}
 

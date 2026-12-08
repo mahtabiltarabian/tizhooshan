@@ -5,6 +5,7 @@ import { countMistake, countOf, GROW, type CountQuestion, type Kind, type Level,
 import { NumberPad } from "@/toolkit/NumberPad";
 import { fa } from "@/tools/registry";
 import styles from "@/toolkit/TryPanel.module.css";
+import { TIPS, TipBox } from "./Tips";
 
 export const COUNT_TYPE_LABEL: Record<ShapeQuestionType, string> = {
   triangle: "شمارش مثلث",
@@ -166,6 +167,8 @@ export function CounterTryPanel(p: Props) {
         </p>
       )}
       {shown && <p className={styles.hint}>روی صفحه همه {KIND_NAME[q.kind]}‌ها یکی‌یکی می‌آیند، اول کوچک‌ها؛ با نوار پایین جلو و عقب ببر.</p>}
+
+      {!exam && <TipBox tip={TIPS[p.type]} open={shown} />}
 
       <button className={styles.next} onClick={p.onNew}>
         نمونه تازه
