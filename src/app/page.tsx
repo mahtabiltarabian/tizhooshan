@@ -3,6 +3,7 @@ import { AREA_LABEL, TOOLS, fa } from "@/tools/registry";
 import { OfflineStatus } from "./OfflineSupport";
 import { ProfilesBar } from "./ProfilesBar";
 import { RoleSwitch } from "./RoleSwitch";
+import { Chapters } from "@/topics/LearnPage";
 import { AREA_INK, ToolPicture } from "./ToolPicture";
 import styles from "./page.module.css";
 
@@ -25,7 +26,12 @@ export default function Home() {
         <RoleSwitch panel={!!process.env.NEXT_PUBLIC_API_URL} />
       </header>
 
-      <h2 className={styles.section}>ابزارها</h2>
+      <h2 className={styles.section}>بخش‌ها</h2>
+      <div className={styles.chapters}>
+        <Chapters heading={false} />
+      </div>
+
+      <h2 className={styles.section}>همه ابزارها</h2>
       <ul className={styles.grid}>
         {TOOLS.map((tool) => {
           const card = (

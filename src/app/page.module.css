@@ -396,3 +396,7 @@
 .roleNote a {
   margin-inline-start: 4px;
 }
+
+.chapters {
+  margin: 0 0 32px;
+}

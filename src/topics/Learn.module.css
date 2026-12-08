@@ -1,0 +1,385 @@
+.main {
+  max-width: 1000px;
+  margin: 0 auto;
+  padding: 24px 16px 64px;
+}
+
+.crumbs {
+  margin: 0 0 16px;
+  color: var(--ink-soft);
+  font-size: 0.92rem;
+}
+
+.crumbs a {
+  color: var(--accent);
+  font-weight: 700;
+}
+
+.title {
+  margin: 0;
+  font-size: 1.7rem;
+}
+
+.soft {
+  margin: 4px 0 0;
+  color: var(--ink-soft);
+}
+
+/* Chapters: big raised cards, each with its 3D emblem. */
+.chapters {
+  list-style: none;
+  margin: 16px 0 0;
+  padding: 0;
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(290px, 1fr));
+  gap: 16px;
+}
+
+.chapter {
+  display: flex;
+  align-items: center;
+  gap: 16px;
+  min-height: 132px;
+  padding: 18px 20px;
+  border-radius: 24px;
+  background: var(--surface);
+  border: 1px solid var(--line);
+  box-shadow: var(--shadow);
+  color: var(--ink);
+  transition: transform 0.18s ease, box-shadow 0.18s ease, border-color 0.18s ease;
+}
+
+.chapter:hover,
+.chapter:focus-visible {
+  transform: translateY(-3px);
+  border-color: var(--accent);
+  box-shadow: 0 2px 4px rgba(15, 23, 42, 0.06), 0 16px 32px rgba(15, 23, 42, 0.12);
+}
+
+.emblem {
+  flex: none;
+  display: inline-flex;
+  transition: transform 0.25s ease;
+}
+
+.chapter:hover .emblem,
+.chapter:focus-visible .emblem {
+  transform: translateY(-4px) rotate(-4deg) scale(1.04);
+}
+
+.chapterText {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+}
+
+.chapterText strong {
+  font-family: var(--head-font);
+  font-size: 1.2rem;
+}
+
+.chapterText span {
+  color: var(--ink-soft);
+  font-size: 0.9rem;
+  line-height: 1.7;
+}
+
+.chapterText small {
+  margin-top: 4px;
+  color: var(--accent);
+  font-weight: 700;
+}
+
+/* One chapter: its topics. */
+.chapterHead {
+  display: flex;
+  align-items: center;
+  gap: 16px;
+  margin-bottom: 20px;
+}
+
+.topics {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(220px, 1fr));
+  gap: 10px;
+}
+
+.topic {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  min-height: 72px;
+  height: 100%;
+  padding: 10px 14px;
+  border-radius: 16px;
+  background: var(--surface);
+  border: 1px solid var(--line);
+  color: var(--ink);
+  transition: border-color 0.15s ease, transform 0.15s ease;
+}
+
+.topic:hover,
+.topic:focus-visible {
+  border-color: var(--accent);
+  transform: translateY(-2px);
+}
+
+.topicPic {
+  flex: none;
+  width: 52px;
+  height: 52px;
+  display: grid;
+  place-items: center;
+  border-radius: 14px;
+  background: var(--bg);
+}
+
+.topicText {
+  display: flex;
+  flex-direction: column;
+  line-height: 1.5;
+  min-width: 0;
+}
+
+.topicText small {
+  color: var(--ink-soft);
+  font-size: 0.78rem;
+}
+
+.topicText strong {
+  font-size: 0.98rem;
+}
+
+.topicText em {
+  font-style: normal;
+  font-size: 0.78rem;
+  color: #92400e;
+}
+
+.soon {
+  border-style: dashed;
+}
+
+/* A lesson. */
+.lesson {
+  max-width: 760px;
+}
+
+.lessonHead {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  margin-bottom: 16px;
+}
+
+.lessonPic {
+  flex: none;
+  width: 84px;
+  height: 84px;
+  display: grid;
+  place-items: center;
+  border-radius: 22px;
+  background: var(--surface);
+  border: 1px solid var(--line);
+  box-shadow: var(--shadow);
+}
+
+.depth {
+  display: inline-flex;
+  padding: 3px;
+  margin-bottom: 14px;
+  border-radius: 12px;
+  background: var(--surface);
+  border: 1px solid var(--line);
+}
+
+.depth button {
+  min-height: 44px;
+  padding: 0 16px;
+  border: 0;
+  border-radius: 9px;
+  background: transparent;
+  color: var(--ink);
+  font-weight: 700;
+}
+
+.depth button[aria-checked="true"] {
+  background: var(--accent);
+  color: #fff;
+}
+
+.block {
+  margin: 0 0 14px;
+  padding: 18px 20px;
+  border-radius: 20px;
+  background: var(--surface);
+  border: 1px solid var(--line);
+}
+
+.block h2 {
+  margin: 0 0 8px;
+  font-size: 1.05rem;
+}
+
+.block p {
+  margin: 0 0 6px;
+  line-height: 2;
+}
+
+.pair {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(260px, 1fr));
+  gap: 14px;
+  margin-bottom: 14px;
+}
+
+.pair .block {
+  margin: 0;
+}
+
+/* Rule, trick and "careful" are told apart by their headings and a side stripe. */
+.rule {
+  border-inline-start: 5px solid var(--accent);
+}
+
+.trick {
+  border-inline-start: 5px solid #f59e0b;
+  background: #fffbeb;
+}
+
+.careful {
+  border-inline-start: 5px dashed #e11d48;
+}
+
+.careful ul {
+  margin: 0;
+  padding-inline-start: 20px;
+  line-height: 2;
+}
+
+.question {
+  font-weight: 700;
+}
+
+.steps {
+  margin: 8px 0;
+  padding-inline-start: 22px;
+  line-height: 2;
+}
+
+.steps li {
+  animation: stepIn 0.3s ease both;
+}
+
+@keyframes stepIn {
+  from {
+    opacity: 0;
+    transform: translateY(4px);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .steps li {
+    animation: none;
+  }
+
+  .chapter,
+  .emblem,
+  .topic {
+    transition: none;
+  }
+}
+
+.row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px;
+}
+
+.primary,
+.quiet {
+  min-height: var(--tap);
+  padding: 0 20px;
+  display: inline-flex;
+  align-items: center;
+  border-radius: 14px;
+  font-weight: 700;
+}
+
+.primary {
+  border: 0;
+  background: var(--accent);
+  color: #fff;
+}
+
+.primary:hover {
+  background: var(--accent-strong);
+}
+
+.quiet {
+  border: 1px solid var(--line);
+  background: var(--surface);
+  color: var(--accent);
+}
+
+.go {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 10px;
+  margin: 20px 0;
+}
+
+.go p {
+  flex-basis: 100%;
+}
+
+.prevNext {
+  display: flex;
+  justify-content: space-between;
+  gap: 12px;
+  padding-top: 14px;
+  border-top: 1px solid var(--line);
+}
+
+.prevNext a {
+  color: var(--accent);
+  font-weight: 700;
+}
+
+@media (max-width: 560px) {
+  .title {
+    font-size: 1.35rem;
+  }
+
+  .chapters {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .chapter {
+    min-height: 0;
+    padding: 14px;
+  }
+
+  .topics {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .block {
+    padding: 14px 16px;
+  }
+}
+
+@media print {
+  .crumbs,
+  .depth,
+  .go,
+  .prevNext,
+  .row {
+    display: none;
+  }
+}
