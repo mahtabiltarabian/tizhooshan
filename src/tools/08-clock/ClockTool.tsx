@@ -31,7 +31,10 @@ import styles from "@/toolkit/ToolLayout.module.css";
 import { CLOCK_TYPE_LABEL, ClockTryPanel } from "./ClockTryPanel";
 import { CLOCK_ADAPTER } from "./adapter";
 import { CLOCK_GUIDE } from "./guide";
+import { AngleFinder, ClockChecks, TimeInputs } from "./ClockExplore";
+import { clockFa, DAY, halfFa, wrapDay } from "./clockInput";
 import { ClockG, timeFa, WeekG, weekHeight } from "./Pictures";
+import css from "./Clock.module.css";
 
 type Mode = "explore" | "show" | "try";
 
@@ -42,6 +45,8 @@ const MAX_YEAR = 1420;
 type Area = "clock" | "calendar";
 
 const VIEW: [number, number, number, number] = [0, 0, 16, 9];
+/** One clock in the middle, small enough that the caption (and the minute ring) stay inside VIEW. */
+const ONE = { cx: 8, cy: 4.15, r: 3.4 };
 const weekView = (weekday: number, lo: number, hi: number): [number, number, number, number] => [-0.3, -0.25, 7.6, weekHeight(weekday, lo, hi) + 0.5];
 
 /** Signed minutes the answer clock runs from the start clock to the answer. */
@@ -104,6 +109,9 @@ export function ClockTool() {
   const [time, setTime] = useState(3 * 60 + 30);
   const [showAngle, setShowAngle] = useState(true);
   const [showMirror, setShowMirror] = useState(false);
+  const [h24, setH24] = useState(false);
+  const [minuteMarks, setMinuteMarks] = useState(false);
+  const setDayTime = (t: number) => setTime(wrapDay(t));
   const [from, setFrom] = useState<DateRef>({ m: 6, d: 1 });
   const [year, setYear] = useState(DEFAULT_YEAR);
   const [weekday, setWeekday] = useState(2);
@@ -223,7 +231,7 @@ export function ClockTool() {
     else if (mode === "show")
       board = (
         <Board view={VIEW} imageName="clock" label="ساعت">
-          <ClockG t={showT} cx={8} cy={4.3} r={3.9} wedge caption={timeFa(showT)} />
+          <ClockG t={showT} {...ONE} wedge caption={clockFa(showT, h24)} />
         </Board>
       );
     else
@@ -231,7 +239,7 @@ export function ClockTool() {
         <Board view={VIEW} imageName="clock" label="ساعت؛ عقربه‌ها را بکش">
           {showMirror ? (
             <>
-              <ClockG t={time} cx={11.6} cy={4.1} r={3.3} wedge={showAngle} caption={`ساعت: ${timeFa(time)}`} onTime={setTime} />
+              <ClockG t={time} cx={11.6} cy={4.1} r={3.3} wedge={showAngle} minuteNumbers={minuteMarks} hours24={h24} caption={`ساعت: ${clockFa(time, h24)}`} onTime={setDayTime} />
               <line x1={8} y1={0.4} x2={8} y2={8.4} stroke="#9fc3ff" strokeWidth={6} strokeDasharray="2 6" vectorEffect="non-scaling-stroke" />
               <text x={8} y={8.7} fontSize={0.4} fontWeight={700} textAnchor="middle" fill="#5b6476">
                 آینه
@@ -239,7 +247,7 @@ export function ClockTool() {
               <ClockG t={time} cx={4.4} cy={4.1} r={3.3} mirrored caption={`در آینه، مثل ${timeFa(mirrorOf(time))}`} />
             </>
           ) : (
-            <ClockG t={time} cx={8} cy={4.3} r={3.9} wedge={showAngle} caption={timeFa(time)} onTime={setTime} />
+            <ClockG t={time} {...ONE} wedge={showAngle} minuteNumbers={minuteMarks} hours24={h24} caption={h24 ? clockFa(time, true) : `${timeFa(time)} ${halfFa(time)}`} onTime={setDayTime} />
           )}
         </Board>
       );
@@ -272,7 +280,7 @@ export function ClockTool() {
       const t = done ? (h % 12) * 60 + m * f : q.time;
       board = (
         <Board view={VIEW} imageName="clock" label="ساعت">
-          <ClockG t={t} cx={8} cy={4.3} r={3.9} wedge={done} caption={timeFa(t)} />
+          <ClockG t={t} {...ONE} wedge={done} caption={timeFa(t)} />
         </Board>
       );
     } else {
@@ -382,7 +390,7 @@ export function ClockTool() {
           </label>
         ) : (
           <p className={styles.stepText} style={{ margin: 0 }}>
-            {inTry ? "اول فکر کن، بعد جواب بده" : area === "clock" ? `ساعت ${timeFa(time)} · زاویه بین عقربه‌ها ${fa(angleBetween(time))}°` : `${fa(Math.abs(jump))} روز ${jump < 0 ? "پیش" : "بعد"}: ${landedDay}`}
+            {inTry ? "اول فکر کن، بعد جواب بده" : area === "clock" ? `ساعت ${clockFa(time, h24)} · زاویه بین عقربه‌ها ${fa(angleBetween(time))}°` : `${fa(Math.abs(jump))} روز ${jump < 0 ? "پیش" : "بعد"}: ${landedDay}`}
           </p>
         )}
       </section>
@@ -415,8 +423,10 @@ export function ClockTool() {
         {mode === "explore" && area === "clock" && (
           <>
             <h2 className={styles.progress}>عقربه‌ها را بچرخان</h2>
-            <p className={styles.note}>عقربه بلند (دقیقه) را روی صفحه بکش؛ عقربه کوتاه (ساعت) هم آهسته با آن می‌رود. یا از دکمه‌ها کمک بگیر.</p>
-            <TimeNudges time={time} onTime={setTime} />
+            <p className={styles.note}>عقربه بلند (دقیقه) را روی صفحه بکش؛ عقربه کوتاه (ساعت) هم آهسته با آن می‌رود. یا ساعت و دقیقه را در جعبه‌ها بنویس، یا از دکمه‌ها کمک بگیر.</p>
+            <TimeInputs time={time} h24={h24} onTime={setDayTime} />
+            <TimeNudges time={time} onTime={setDayTime} />
+            <ClockChecks h24={h24} onH24={setH24} minutes={minuteMarks} onMinutes={setMinuteMarks} />
             <div className={styles.row} style={{ marginTop: 8 }}>
               <button className={styles.toggle} aria-pressed={showAngle} onClick={() => setShowAngle(!showAngle)}>
                 {showAngle ? "✓ " : ""}زاویه را نشان بده
@@ -436,7 +446,8 @@ export function ClockTool() {
                 </>
               )}
             </p>
-            <button className={styles.clear} onClick={() => { setMode("show"); animate(showMs); }}>
+            <AngleFinder time={time} onTime={setDayTime} />
+            <button className={styles.clear} style={{ marginTop: 8 }} onClick={() => { setMode("show"); animate(showMs); }}>
               نشانم بده دو عقربه چطور با هم می‌روند
             </button>
           </>
@@ -445,36 +456,83 @@ export function ClockTool() {
         {mode === "explore" && area === "calendar" && (
           <>
             <h2 className={styles.progress}>۱. روز شروع</h2>
-            <div className={styles.row}>
-              <select value={from.m} onChange={(e) => setFrom({ m: Number(e.target.value), d: Math.min(from.d, daysIn(Number(e.target.value), year)) })} aria-label="ماه" style={{ minHeight: 44, flex: 1 }}>
-                {MONTHS.map((mo, i) => (
-                  <option key={mo.name} value={i}>
-                    {mo.name} ({fa(daysIn(i, year))} روز)
-                  </option>
-                ))}
-              </select>
-              <Stepper label={`روز ${fa(from.d)}`} onLess={() => setFrom({ ...from, d: from.d - 1 })} onMore={() => setFrom({ ...from, d: from.d + 1 })} lessOff={from.d <= 1} moreOff={from.d >= daysIn(from.m, year)} />
+            <div className={css.fields}>
+              <label className={css.field}>
+                سال
+                <select value={year} onChange={(e) => changeYear(Number(e.target.value))}>
+                  {Array.from({ length: MAX_YEAR - MIN_YEAR + 1 }, (_, i) => MIN_YEAR + i).map((y) => (
+                    <option key={y} value={y}>
+                      {fa(y)} {isLeapYear(y) ? "(کبیسه)" : ""}
+                    </option>
+                  ))}
+                </select>
+              </label>
             </div>
-            <Stepper
-              label={`سال ${fa(year)} (${isLeapYear(year) ? "کبیسه" : "عادی"})`}
-              onLess={() => changeYear(year - 1)}
-              onMore={() => changeYear(year + 1)}
-              lessOff={year <= MIN_YEAR}
-              moreOff={year >= MAX_YEAR}
-            />
+            <div className={css.fields}>
+              <label className={css.field}>
+                ماه
+                <select value={from.m} onChange={(e) => setFrom({ m: Number(e.target.value), d: Math.min(from.d, daysIn(Number(e.target.value), year)) })}>
+                  {MONTHS.map((mo, i) => (
+                    <option key={mo.name} value={i}>
+                      {mo.name} ({fa(daysIn(i, year))} روز)
+                    </option>
+                  ))}
+                </select>
+              </label>
+              <label className={css.field}>
+                روز
+                <select value={from.d} onChange={(e) => setFrom({ ...from, d: Number(e.target.value) })}>
+                  {Array.from({ length: daysIn(from.m, year) }, (_, i) => i + 1).map((d) => (
+                    <option key={d} value={d}>
+                      {fa(d)}
+                    </option>
+                  ))}
+                </select>
+              </label>
+            </div>
+            <p className={styles.note} style={{ margin: "2px 0 4px" }}>
+              این روز چه روزی از هفته است؟
+            </p>
             <div className={styles.chipsRow} role="radiogroup" aria-label="روز هفته" style={{ flexWrap: "wrap" }}>
               {WEEKDAYS.map((w, i) => (
                 <button key={w} role="radio" aria-checked={weekday === i} onClick={() => setWeekday(i)} style={{ flex: "1 0 28%" }}>
+                  {weekday === i ? "✓ " : ""}
                   {w}
                 </button>
               ))}
             </div>
 
             <h2 className={styles.progress}>۲. چند روز بپر؟</h2>
+            <div className={css.fields}>
+              <label className={css.field}>
+                چند روز
+                <select value={Math.abs(jump)} onChange={(e) => setJump((jump < 0 ? -1 : 1) * Number(e.target.value))}>
+                  {Array.from({ length: 401 }, (_, i) => i).map((n) => (
+                    <option key={n} value={n}>
+                      {fa(n)} روز{n && n % 7 === 0 ? ` (${fa(n / 7)} هفته)` : ""}
+                    </option>
+                  ))}
+                </select>
+              </label>
+              <label className={css.field}>
+                به کدام طرف
+                <select value={jump < 0 ? "back" : "on"} onChange={(e) => setJump((e.target.value === "back" ? -1 : 1) * Math.abs(jump))}>
+                  <option value="on">بعد (جلو)</option>
+                  <option value="back">پیش (عقب)</option>
+                </select>
+              </label>
+            </div>
             <div className={styles.row}>
-              <button className={styles.clear} onClick={() => setJump(Math.max(-400, jump - 7))}>−۷</button>
-              <Stepper label={`${fa(Math.abs(jump))} روز ${jump < 0 ? "پیش" : "بعد"}`} onLess={() => setJump(jump - 1)} onMore={() => setJump(jump + 1)} lessOff={jump <= -400} moreOff={jump >= 400} />
-              <button className={styles.clear} onClick={() => setJump(Math.min(400, jump + 7))}>+۷</button>
+              <button className={styles.clear} onClick={() => setJump(Math.max(-400, jump - 7))}>−۷ روز</button>
+              <button className={styles.clear} onClick={() => setJump(Math.min(400, jump + 7))}>+۷ روز</button>
+            </div>
+            <div className={css.rule}>
+              <p>
+                <b>قانون:</b> هفته ۷ روز دارد؛ پس هر ۷ روز بعد، دوباره همان روز هفته است.
+              </p>
+              <p>
+                <b>ترفند:</b> تعداد روزها را بر ۷ تقسیم کن و فقط <b>باقی‌مانده</b> را بشمار. مثلاً ۱۰۰ روز = ۱۴ هفته و ۲ روز، پس فقط ۲ روز جلو برو.
+              </p>
             </div>
             {calendarText}
             <MonthTable year={year} />
@@ -508,6 +566,14 @@ export function ClockTool() {
               </tfoot>
             </table>
             <p className={styles.note}>زاویه‌ها از عدد ۱۲ و در جهت عقربه‌ها اندازه گرفته شده‌اند. ساعت شروع را در «کشف» عوض کن.</p>
+            <div className={css.rule}>
+              <p>
+                <b>چرا ۵٫۵؟</b> در هر دقیقه عقربه دقیقه ۶° و عقربه ساعت ۰٫۵° می‌رود؛ پس فاصله‌شان هر دقیقه <bdi dir="ltr">۶ − ۰٫۵ = ۵٫۵</bdi> درجه عوض می‌شود.
+              </p>
+              <p>
+                <b>ترفند:</b> زاویه = اختلافِ (۳۰ × ساعت) و (۵٫۵ × دقیقه). مثال ۳:۳۰ ← <bdi dir="ltr">| ۹۰ − ۱۶۵ | = ۷۵°</bdi>.
+              </p>
+            </div>
           </>
         )}
 
@@ -548,12 +614,9 @@ export function ClockTool() {
 }
 
 function TimeNudges({ time, onTime }: { time: number; onTime: (t: number) => void }) {
-  const nudge = (d: number) => onTime((((time + d) % 720) + 720) % 720);
+  const nudge = (d: number) => onTime((((time + d) % DAY) + DAY) % DAY);
   return (
     <>
-      <p className={styles.stepText} style={{ fontSize: "1.6rem", textAlign: "center", margin: "4px 0" }}>
-        {timeFa(time)}
-      </p>
       <div className={styles.row}>
         <button className={styles.clear} onClick={() => nudge(60)}>+۱ ساعت</button>
         <button className={styles.clear} onClick={() => nudge(5)}>+۵ دقیقه</button>
@@ -591,19 +654,5 @@ function MonthTable({ year }: { year: number }) {
         </tbody>
       </table>
     </>
-  );
-}
-
-function Stepper({ label, onLess, onMore, lessOff, moreOff }: { label: string; onLess: () => void; onMore: () => void; lessOff: boolean; moreOff: boolean }) {
-  return (
-    <div className={styles.row} style={{ flex: 1 }}>
-      <button className={styles.clear} onClick={onLess} disabled={lessOff} aria-label="کمتر">
-        −
-      </button>
-      <span className={styles.stepperLabel}>{label}</span>
-      <button className={styles.clear} onClick={onMore} disabled={moreOff} aria-label="بیشتر">
-        +
-      </button>
-    </div>
   );
 }

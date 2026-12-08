@@ -16,6 +16,8 @@ import {
 import { NumberPad } from "@/toolkit/NumberPad";
 import { fa } from "@/tools/registry";
 import { ltr, rowsHint, signedFa, stepFa, termFa } from "./Train";
+import { TypePicker } from "./TypePicker";
+import css from "./Sequence.module.css";
 import styles from "@/toolkit/TryPanel.module.css";
 
 /** The try-it types: the rule families, plus repeating patterns and the nth term (each with its own generator). */
@@ -23,17 +25,23 @@ export type SeqTryType = SequenceQuestionType | "cycle" | "nth";
 
 export const SEQ_TYPE_LABEL: Record<SeqTryType, string> = {
   mixed: "به ترتیب سطح",
+  all: "همه انواع (قاطی)",
   arithmetic: "حسابی",
   geometric: "هندسی",
   alternate: "یکی‌درمیان",
   second: "اختلاف دوم",
-  additive: "جمع دو قبلی",
+  additive: "جمع دو قبلی (فیبوناچی)",
+  triangular: "عددهای مثلثی",
+  powers: "مربع و مکعب",
+  twoOps: "دو عمل نوبتی",
+  primes: "عددهای اول",
+  digits: "الگوی رقم‌ها",
   letters: "حرفی",
   cycle: "تکرار و باقیمانده",
   nth: "جمله nام",
 };
 
-export const BLANK_LABEL: Record<BlankChoice, string> = { auto: "خالی هرجا", last: "خالی آخر", mid: "خالی وسط" };
+export const BLANK_LABEL: Record<BlankChoice, string> = { auto: "به انتخاب سطح", any: "خالی هرجا", last: "خالی آخر", mid: "خالی وسط" };
 
 /** "۲، ۵، ۸، ؟، ۱۴" — Persian commas keep the terms in reading order. */
 export function seqFa(q: SequenceQuestion, withGap = true) {
@@ -83,6 +91,20 @@ export function sequenceHow(q: SequenceQuestion): string {
       const eq = i >= 2 ? eqFa(t[i - 2], own.op, own.by, x) : `یک گام به عقب: ${backFa(t[i + 2], own, x)}`;
       return `دو دنباله درهم‌اند: دنباله ● با گام ${ltr(stepFa(r.a.op, r.a.by))} و دنباله ▲ با گام ${ltr(stepFa(r.b.op, r.b.by))}. جای خالی در دنباله ${which} است: ${eq}${tail}.`;
     }
+    case "power": {
+      const b = r.from + i;
+      return `هر جمله ${r.p === 2 ? "مربع" : "مکعب"} یک عدد است و عددها پشت سر هم‌اند (${fa(r.from)}، ${fa(r.from + 1)}، …). جای خالی: ${ltr(`${Array(r.p).fill(fa(b)).join(" × ")} = ${fa(x)}`)}.`;
+    }
+    case "primes":
+      return `همه جمله‌ها عدد اول‌اند و هیچ عدد اولی جا نیفتاده. عدد اول بعد از ${fa(t[i - 1])}، ${fa(x)} است.`;
+    case "ops": {
+      const s = (i - 1) % 2 === 0 ? r.a : r.b;
+      return `دو عمل به نوبت: ${ltr(stepFa(r.a.op, r.a.by))} و ${ltr(stepFa(r.b.op, r.b.by))}. پرش به جای خالی نوبت ${ltr(stepFa(s.op, s.by))} است: ${eqFa(t[i - 1], s.op, s.by, x)}.`;
+    }
+    case "append": {
+      const d = r.first + i * r.step;
+      return `هر عدد، عدد قبلی با یک رقم تازه در آخرش است؛ رقم‌های تازه ${r.step === 0 ? `همه ${fa(r.first)} هستند` : `هر بار ${fa(Math.abs(r.step))} تا ${r.step > 0 ? "بیشتر" : "کمتر"} می‌شوند`}. جای خالی: ${ltr(`${fa(t[i - 1])} × ۱۰ + ${fa(d)} = ${fa(x)}`)}.`;
+    }
   }
 }
 
@@ -102,6 +124,14 @@ function sameDiffText(q: SequenceQuestion) {
       return "اختلاف ثابت نیست؛ دو جمله پشت سر هم را با هم جمع کن و با جمله بعدی مقایسه کن.";
     case "alt":
       return "همه جمله‌ها یک دنباله نیستند؛ یکی‌درمیان نگاه کن، دو دنباله درهم‌اند.";
+    case "power":
+      return "اختلاف‌ها ثابت نیستند؛ ببین هر جمله مربع (یا مکعب) کدام عدد است.";
+    case "primes":
+      return "اختلاف‌ها ثابت نیستند؛ این‌ها عددهای اول‌اند.";
+    case "ops":
+      return "اختلاف ثابت نیست؛ روی هر پرش بنویس چه شد: دو عمل به نوبت تکرار می‌شوند.";
+    case "append":
+      return "اختلاف ثابت نیست؛ رقم آخر هر عدد را ببین: هر بار یک رقم کنار عدد نوشته می‌شود.";
   }
 }
 
@@ -129,6 +159,12 @@ function feedback(q: SequenceQuestion, v: number): { tone: Tone; text: string } 
       return { tone: "turned", text: `نزدیک بود! جمله قبلی را دو برابر کردی؛ باید جمله قبلی را با جمله قبل از آن جمع کنی. ${right}` };
     case "secondOff":
       return { tone: "turned", text: `نزدیک بود! اختلاف‌ها را درست دیدی ولی اختلاف بعدی را یک گام اشتباه گرفتی. ${right}` };
+    case "wrongOp":
+      return { tone: "turned", text: `نزدیک بود! عمل را درست پیدا کردی ولی نوبتش نبود: دو عمل یکی‌درمیان می‌آیند. ${right}` };
+    case "notPrime":
+      return { tone: "turned", text: `نزدیک بود! ${fa(v)} فرد است ولی اول نیست (بر عددی غیر از ۱ و خودش بخش‌پذیر است). ${right}` };
+    case "addDigit":
+      return { tone: "turned", text: `نزدیک بود! رقم تازه را جمع کردی؛ باید آن را کنار عدد بنویسی (×۱۰ و بعد +). ${right}` };
     case "sameDiff":
       return { tone: "turned", text: `${sameDiffText(q)} ${right}` };
     default:
@@ -138,7 +174,7 @@ function feedback(q: SequenceQuestion, v: number): { tone: Tone; text: string } 
 
 interface Props {
   question: SequenceQuestion;
-  type: SequenceQuestionType;
+  type: SeqTryType;
   level: Level;
   blank: BlankChoice;
   big: boolean;
@@ -162,13 +198,7 @@ export function SequenceTryPanel(p: Props) {
 
   return (
     <div className={styles.panel}>
-      <div className={styles.types} role="radiogroup" aria-label="نوع دنباله" data-practice-hide>
-        {(Object.keys(SEQ_TYPE_LABEL) as SeqTryType[]).map((t) => (
-          <button key={t} role="radio" aria-checked={p.type === t} onClick={() => p.onType(t)}>
-            {SEQ_TYPE_LABEL[t]}
-          </button>
-        ))}
-      </div>
+      <TypePicker type={p.type} level={p.level} onType={p.onType} />
       <div className={styles.chips} role="radiogroup" aria-label="سطح" data-practice-hide>
         {([1, 2, 3] as Level[]).map((l) => (
           <button key={l} role="radio" aria-checked={p.level === l} onClick={() => p.onLevel(l)}>
@@ -176,13 +206,16 @@ export function SequenceTryPanel(p: Props) {
           </button>
         ))}
       </div>
-      <div className={styles.chips} role="radiogroup" aria-label="جای جمله خالی" data-practice-hide>
-        {(Object.keys(BLANK_LABEL) as BlankChoice[]).map((b) => (
-          <button key={b} role="radio" aria-checked={p.blank === b} onClick={() => p.onBlank(b)}>
-            {BLANK_LABEL[b]}
-          </button>
-        ))}
-      </div>
+      <label className={css.pickLabel} data-practice-hide>
+        جای جمله خالی
+        <select className={css.pick} value={p.blank} onChange={(e) => p.onBlank(e.target.value as BlankChoice)}>
+          {(Object.keys(BLANK_LABEL) as BlankChoice[]).map((b) => (
+            <option key={b} value={b}>
+              {BLANK_LABEL[b]}
+            </option>
+          ))}
+        </select>
+      </label>
       {!q.letters && (
         <div className={styles.chips} role="radiogroup" aria-label="اندازه عددها" data-practice-hide>
           <button role="radio" aria-checked={!p.big} onClick={() => p.onBig(false)}>
@@ -197,7 +230,7 @@ export function SequenceTryPanel(p: Props) {
       <p className={styles.prompt}>{sequencePrompt(q)}</p>
 
       {/* After checking, the pad folds away so the feedback is in view; the board shows the answer. */}
-      {!q.letters && !done && <NumberPad value={num} onChange={setNum} maxDigits={4} />}
+      {!q.letters && !done && <NumberPad value={num} onChange={setNum} maxDigits={q.type === "digits" ? 5 : 4} />}
 
       {q.letters && !done && (
         <div className={styles.types} role="radiogroup" aria-label="حرف‌های الفبا" style={{ gridTemplateColumns: "repeat(8, minmax(0, 1fr))" }}>

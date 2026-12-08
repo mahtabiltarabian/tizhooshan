@@ -7,7 +7,7 @@ import { newSeed } from "@/generators/random";
 import { divide, itemAt, makeCycleQuestion, SYMBOLS, type CycleSet } from "@/generators/cycle";
 import { makeNthQuestion } from "@/generators/nth-term";
 import { practiceCheck, usePractice } from "@/practice/bridge";
-import { diffsOf, makeSequenceQuestion, termsOf, type BlankChoice, type Level, type Rule } from "@/generators/sequence";
+import { makeSequenceQuestion, SEQUENCE_KINDS, termsOf, type BlankChoice, type Level, type Rule, type SequenceKind, type SequenceQuestion } from "@/generators/sequence";
 import { setClassroom as applyClassroom, useClassroom } from "@/toolkit/classroom";
 import { TeacherGuideButton } from "@/toolkit/TeacherGuide";
 import { fa } from "@/tools/registry";
@@ -21,7 +21,8 @@ import { cycleAnswerFa, CycleTryPanel } from "./CycleTryPanel";
 import { decodeNth, DEFAULT_NTH, NTH_LIMITS, NTH_PHASES, NthBuildBoard, NthExplorePanel, NthShowPanel, NthTryBoard, type NthBuild } from "./NthPanels";
 import { NthTryPanel } from "./NthTryPanel";
 import { BLANK_LABEL, SEQ_TYPE_LABEL, SequenceTryPanel, type SeqTryType } from "./SequenceTryPanel";
-import { ltr, numFa, rowsFor, rowsName, signedFa, stepFa, termFa, trainView, TrainG } from "./Train";
+import { ltr, labelsFor, numFa, rowsFor, rowsName, signedFa, stepFa, termFa, trainView, TrainG } from "./Train";
+import { KIND_INFO, solveSteps } from "./kinds";
 
 type Mode = "explore" | "show" | "try";
 /** Explore and show me: number rules on the train, a repeating pattern, or the nth term. */
@@ -64,6 +65,14 @@ const CARDS: [BuildKind, string, string][] = [
   ["sum2", "۱+۲", "جمع دو قبلی"],
 ];
 
+/** The kind each explore card makes. */
+const CARD_KIND: Record<BuildKind, SequenceKind> = { add: "arithmetic", mul: "geometric", alt: "alternate", grow: "second", sum2: "additive" };
+
+/** The pupil's own train as a question with its last wagon to find, for show me. */
+function buildQuestion(b: Build, rule: Rule, terms: number[]): SequenceQuestion {
+  return { type: CARD_KIND[b.kind], level: 1, seed: 0, rule, letters: b.letters, terms, blank: terms.length - 1, answer: terms[terms.length - 1] };
+}
+
 /** How many terms can be drawn before the numbers run away. */
 const drawable = (terms: number[]) => {
   const k = terms.findIndex((t) => !Number.isFinite(t) || Math.abs(t) > TOO_BIG);
@@ -72,23 +81,6 @@ const drawable = (terms: number[]) => {
 
 /** Strand hop labels for a woven rule. */
 const strandSteps = (rule: Rule): [string, string] | undefined => (rule.kind === "alt" ? [stepFa(rule.a.op, rule.a.by), stepFa(rule.b.op, rule.b.by)] : undefined);
-
-/** What the rows show, in words. */
-function rowsText(rule: Rule, terms: number[]) {
-  const d = diffsOf(terms);
-  const list = (xs: number[]) => xs.map((v) => ltr(signedFa(v))).join("، ");
-  switch (rule.kind) {
-    case "step":
-      if (rule.op === "+") return `اختلاف‌ها همه ${ltr(signedFa(rule.by))} هستند: اختلاف ثابت یعنی دنباله حسابی.`;
-      return `اختلاف‌ها (${list(d)}) ثابت نیستند، ولی بالای قطار هر جمله ${ltr(stepFa(rule.op, rule.by))} جمله قبلی است: نسبت ثابت یعنی دنباله هندسی. اختلاف‌ها هم خودشان ${fa(rule.by)} برابر می‌شوند.`;
-    case "grow":
-      return `اختلاف‌ها (${list(d)}) ثابت نیستند؛ ولی اختلاف بین آن‌ها، یعنی اختلاف دوم، همیشه ${ltr(signedFa(rule.growth))} است. پس اختلاف بعدی را می‌شود پیش‌بینی کرد.`;
-    case "sum2":
-      return `بالای هر واگن، جمع دو واگن قبلی نوشته شده و همان است! اختلاف‌ها (${list(d)}) هم خود جمله‌های دنباله‌اند که یکی عقب افتاده‌اند.`;
-    case "alt":
-      return `یکی‌درمیان نگاه کن: واگن‌های ● (فرد) با گام ${ltr(stepFa(rule.a.op, rule.a.by))} و واگن‌های ▲ (زوج) با گام ${ltr(stepFa(rule.b.op, rule.b.by))} پیش می‌روند. دو دنباله ساده در هم بافته شده‌اند.`;
-  }
-}
 
 /** The rule in one sentence. */
 function ruleSentence(b: Build) {
@@ -139,9 +131,19 @@ export function SequenceTool() {
   // Explore and show me
   const [build, setBuild] = useState<Build>(DEFAULT_BUILD);
   const [showRows, setShowRows] = useState(false);
+  // Show me: the pupil's own train, or a sample of any kind.
+  const [showKind, setShowKind] = useState<SequenceKind | "build">("build");
+  const [showSeed, setShowSeed] = useState(1);
   const rule = useMemo(() => ruleOf(build), [build]);
   const terms = useMemo(() => termsOf(rule, build.n), [rule, build.n]);
   const upTo = drawable(terms);
+  const showQ = useMemo(
+    () => (showKind === "build" ? buildQuestion(build, rule, terms.slice(0, upTo)) : makeSequenceQuestion(showKind, (1 + (showSeed % 2)) as Level, showSeed, { blank: "last" })),
+    [showKind, showSeed, build, rule, terms, upTo],
+  );
+  const showSteps = useMemo(() => (showQ.terms.length >= 3 ? solveSteps(showQ) : []), [showQ]);
+  /** The step under way in show me: one step after another, the answer last. */
+  const stepNow = Math.min(showSteps.length - 1, Math.floor(f * showSteps.length));
 
   // Try it
   const [tryType, setTryType] = useState<SeqTryType>("mixed");
@@ -173,7 +175,7 @@ export function SequenceTool() {
   const revealed = checked !== null && !practice.exam;
 
   const buildMs = 600 + 350 * build.n;
-  const showMs = 1500 + 450 * build.n * rowsFor(rule).length;
+  const showMs = Math.max(1500 + 450 * showQ.terms.length * rowsFor(showQ.rule).length, 2500 * showSteps.length);
   const tryMs = isCycle || isNth ? 6000 : 1200 + 400 * question.terms.length * rowsFor(question.rule).length;
   const cycleMs = 7000;
   const nthMs = 7000;
@@ -294,20 +296,39 @@ export function SequenceTool() {
         />
       </Board>
     );
+  } else if (mode === "show") {
+    const q = showQ;
+    // The last wagon stays "؟" until the last step.
+    const solved = stepNow >= showSteps.length - 1;
+    board = (
+      <Board view={trainView(q.terms.length)} imageName="sequence" label={`قطار دنباله: ${q.terms.map((v, k) => (k === q.blank && !solved ? "؟" : termFa(v, q.letters))).join("، ")}`}>
+        <TrainG
+          terms={q.terms}
+          letters={q.letters}
+          hidden={solved ? null : q.blank}
+          rows={rowsFor(q.rule)}
+          reveal={Math.min(1, f * 1.25)}
+          places={q.letters}
+          strands={q.rule.kind === "alt"}
+          strandSteps={strandSteps(q.rule)}
+          {...labelsFor(q.rule, q.terms.length)}
+        />
+      </Board>
+    );
   } else if (mode !== "try") {
-    const rows = mode === "show" || showRows ? rowsFor(rule) : [];
+    const rows = showRows ? rowsFor(rule) : [];
     board = (
       <Board view={trainView(build.n)} imageName="sequence" label={`قطار دنباله: ${seqLine}`}>
         <TrainG
           terms={terms}
           letters={build.letters}
           upTo={upTo}
-          build={mode === "explore" ? f : 1}
+          build={f}
           rows={rows}
-          reveal={mode === "show" ? f : 1}
           places={build.letters}
           strands={rule.kind === "alt"}
           strandSteps={strandSteps(rule)}
+          {...labelsFor(rule, terms.length)}
         />
       </Board>
     );
@@ -348,6 +369,7 @@ export function SequenceTool() {
           places={q.letters && done}
           strands={done && q.rule.kind === "alt"}
           strandSteps={strandSteps(q.rule)}
+          {...labelsFor(q.rule, q.terms.length)}
           mark={done ? { index: q.blank, right: checked === q.answer, yours: termFa(checked, q.letters) } : null}
         />
       </Board>
@@ -424,7 +446,9 @@ export function SequenceTool() {
                       ? ["۱. دسته کن", "۲. تقسیم کن", "۳. بشمار"][phase]
                       : topic === "nth"
                         ? ["۱. بشمار", "۲. ضرب کن", "۳. اضافه کن"][f < NTH_PHASES[0] ? 0 : f < NTH_PHASES[1] ? 1 : 2]
-                        : rowsName(inTry ? question.rule : rule)}
+                        : mode === "show"
+                          ? `قدم ${fa(stepNow + 1)} از ${fa(showSteps.length)}`
+                          : rowsName(inTry ? question.rule : rule)}
             </span>
             <input
               type="range"
@@ -664,32 +688,71 @@ export function SequenceTool() {
 
         {mode === "show" && topic === "rule" && (
           <>
-            <h2>{rule.kind === "alt" ? "دو دنباله یکی‌درمیان" : "اختلاف‌ها زیر جمله‌ها"}</h2>
-            <p className={styles.note}>
-              {rule.kind === "alt"
-                ? "هر کمان یک واگن را به واگن یکی بعد از بعدی‌اش وصل می‌کند: بالای قطار واگن‌های ●، زیر قطار واگن‌های ▲. روی هر کمان می‌نویسیم آن دنباله چقدر عوض شد."
-                : "زیر هر دو واگن کنار هم، می‌نویسیم چقدر عوض شد. اگر اختلاف‌ها ثابت نبودند، زیر خودشان ردیف اختلاف دوم را می‌سازیم."}
-            </p>
-            <div className={styles.chipsRow} role="radiogroup" aria-label="نمونه" style={{ flexWrap: "wrap" }}>
-              {CARDS.map(([kind, , name]) => (
+            <label className={css.pickLabel}>
+              کدام نوع دنباله را نشانت بدهم؟
+              <select
+                className={css.pick}
+                value={showKind}
+                onChange={(e) => {
+                  setShowKind(e.target.value as SequenceKind | "build");
+                  animate(showMs);
+                }}
+              >
+                <option value="build">قطار خودم (از «کشف»)</option>
+                {SEQUENCE_KINDS.map((k) => (
+                  <option key={k} value={k}>
+                    {KIND_INFO[k].name}
+                  </option>
+                ))}
+              </select>
+            </label>
+
+            <div className={css.intro}>
+              <p>
+                <b>اول قانون را بشناس — {KIND_INFO[showQ.type].name}</b>
+              </p>
+              <p>{KIND_INFO[showQ.type].def}</p>
+              <p>
+                فرمول: <span className={css.formula}>{KIND_INFO[showQ.type].formula}</span>
+              </p>
+              <p>
+                <b>ترفند:</b> {KIND_INFO[showQ.type].trick}
+              </p>
+            </div>
+
+            <h2 className={styles.progress}>حالا قدم‌به‌قدم حل کنیم</h2>
+            <ol className={css.steps}>
+              {showSteps.map((st, k) => (
+                <li key={k} aria-current={k === stepNow ? "step" : undefined} style={{ opacity: k <= stepNow ? 1 : 0.35 }}>
+                  {k === stepNow ? "◀ " : ""}
+                  {st}
+                </li>
+              ))}
+            </ol>
+            {showQ.letters && <p className={styles.note}>زیر هر حرف، شماره‌اش در الفبا آمده؛ اختلاف‌ها روی همین شماره‌ها حساب می‌شوند.</p>}
+            <div className={styles.row}>
+              {showKind !== "build" && (
                 <button
-                  key={kind}
-                  role="radio"
-                  aria-checked={build.kind === kind}
-                  style={{ flex: "1 0 30%", fontSize: "0.8rem" }}
+                  className={styles.clear}
                   onClick={() => {
-                    setBuild((b) => ({ ...b, ...PRESETS[kind], letters: false, n: kind === "alt" ? 8 : Math.max(6, b.n) }));
+                    setShowSeed((x) => x + 1);
                     animate(showMs);
                   }}
                 >
-                  {name}
+                  نمونه دیگر
                 </button>
-              ))}
+              )}
+              <button
+                className={styles.clear}
+                onClick={() => {
+                  setMode("try");
+                  freshQuestion(showQ.type, tryLevel);
+                }}
+              >
+                خودم تمرین کنم
+              </button>
             </div>
-            <p className={css.seqLine}>{seqLine}</p>
-            <p className={styles.status + " " + styles.info}>{rowsText(rule, terms.slice(0, upTo))}</p>
-            {build.letters && <p className={styles.note}>زیر هر حرف، شماره‌اش در الفبا آمده؛ اختلاف‌ها روی همین شماره‌ها حساب می‌شوند.</p>}
-            <p className={styles.note}>دنباله را در «کشف» با کارت‌ها عوض کن.</p>
+            {showKind === "build" && <p className={styles.note}>دنباله را در «کشف» با کارت‌ها عوض کن، یا از فهرست بالا یک نوع دیگر را انتخاب کن.</p>}
           </>
         )}
 

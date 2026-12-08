@@ -49,9 +49,13 @@ interface ClockProps {
   /** Hide the hands (a blank face to set). */
   noHands?: boolean;
   dim?: boolean;
+  /** Write the minutes (۵، ۱۰ … ۶۰) in a small ring outside the face. */
+  minuteNumbers?: boolean;
+  /** Write ۱۳ … ۲۴ in a small inner ring, for the 24-hour reading. */
+  hours24?: boolean;
 }
 
-export function ClockG({ t, cx, cy, r, mirrored, squash, wedge, caption, onTime, noHands, dim }: ClockProps) {
+export function ClockG({ t, cx, cy, r, mirrored, squash, wedge, caption, onTime, noHands, dim, minuteNumbers, hours24 }: ClockProps) {
   const sx = squash ?? (mirrored ? -1 : 1);
   const { hour, minute } = handAngles(t);
   const drag = useRef<{ hand: "hour" | "minute"; last: number; t: number } | null>(null);
@@ -97,6 +101,30 @@ export function ClockG({ t, cx, cy, r, mirrored, squash, wedge, caption, onTime,
     );
   });
 
+  // Minutes: smaller, outside the face, every five; the hour numbers stay big and inside.
+  const minuteRing = minuteNumbers
+    ? Array.from({ length: 12 }, (_, i) => {
+        const n = (i + 1) * 5;
+        const [x, y] = polar(cx, cy, r * 1.1, n * 6);
+        return (
+          <text key={`m${n}`} x={x} y={y} fontSize={r * 0.1} fontWeight={700} textAnchor="middle" dominantBaseline="central" fill={MINUTE}>
+            {fa(n)}
+          </text>
+        );
+      })
+    : null;
+  const ring24 = hours24
+    ? Array.from({ length: 12 }, (_, i) => {
+        const n = i + 13;
+        const [x, y] = polar(cx, cy, r * 0.5, (i + 1) * 30);
+        return (
+          <text key={`h${n}`} x={x} y={y} fontSize={r * 0.1} fontWeight={400} textAnchor="middle" dominantBaseline="central" fill="#5b6476">
+            {fa(n)}
+          </text>
+        );
+      })
+    : null;
+
   const w = wedge ? wedgePath(cx, cy, r * 0.5, hour, minute) : null;
   const [lx, ly] = w ? polar(cx, cy, r * 0.36, sx < 0 ? -w.mid : w.mid) : [0, 0];
   const grab = onTime ? { cursor: "grab", touchAction: "none" as const } : undefined;
@@ -108,6 +136,9 @@ export function ClockG({ t, cx, cy, r, mirrored, squash, wedge, caption, onTime,
         {sx < 0 && <circle cx={cx} cy={cy} r={r * 1.04} fill="none" stroke="#9fc3ff" strokeWidth={6} strokeDasharray="2 5" vectorEffect="non-scaling-stroke" />}
         {ticks}
         {numbers}
+        {ring24}
+        {minuteRing && <circle cx={cx} cy={cy} r={r * 1.18} fill="none" stroke={MINUTE} strokeWidth={1} strokeDasharray="1 4" vectorEffect="non-scaling-stroke" />}
+        {minuteRing}
         {w && <path d={w.d} fill={WEDGE} fillOpacity={0.75} stroke={INK} strokeWidth={1} vectorEffect="non-scaling-stroke" />}
         {!noHands && (
           <g onPointerMove={move} onPointerUp={up} onPointerCancel={up}>
@@ -133,7 +164,7 @@ export function ClockG({ t, cx, cy, r, mirrored, squash, wedge, caption, onTime,
         </text>
       )}
       {caption && (
-        <text x={cx} y={cy + r + r * 0.22} fontSize={r * 0.15} fontWeight={700} textAnchor="middle" dominantBaseline="central" fill={INK}>
+        <text x={cx} y={cy + r + r * (minuteNumbers ? 0.32 : 0.22)} fontSize={r * 0.15} fontWeight={700} textAnchor="middle" dominantBaseline="central" fill={INK}>
           {caption}
         </text>
       )}

@@ -42,7 +42,7 @@ export const trainView = (n: number): [number, number, number, number] => [0, 0,
 const cxOf = (n: number, k: number) => r3(PAD + (n - k - 0.5) * PITCH);
 
 /** Which rows of working suit a rule. */
-export type RowName = "diff" | "second" | "ratio" | "sums" | "strandA" | "strandB";
+export type RowName = "diff" | "second" | "ratio" | "sums" | "strandA" | "strandB" | "notes" | "steps";
 export function rowsFor(rule: Rule): RowName[] {
   switch (rule.kind) {
     case "step":
@@ -53,16 +53,39 @@ export function rowsFor(rule: Rule): RowName[] {
       return ["diff", "sums"];
     case "alt":
       return ["strandA", "strandB"];
+    case "power":
+      return ["notes", "diff"];
+    case "primes":
+      return ["diff"];
+    case "ops":
+    case "append":
+      return ["steps"];
+  }
+}
+
+/** Labels over each wagon ("notes": ۳², ۴², …) or over each hop ("steps": ×۲, +۳, …), for the rules that have them. */
+export function labelsFor(rule: Rule, n: number): { notes?: string[]; steps?: string[] } {
+  switch (rule.kind) {
+    case "power":
+      return { notes: Array.from({ length: n }, (_, k) => `${fa(rule.from + k)}${rule.p === 2 ? "²" : "³"}`) };
+    case "ops":
+      return { steps: Array.from({ length: n - 1 }, (_, k) => stepFa((k % 2 === 0 ? rule.a : rule.b).op, (k % 2 === 0 ? rule.a : rule.b).by)) };
+    case "append":
+      return { steps: Array.from({ length: n - 1 }, (_, k) => `×۱۰+${fa(rule.first + (k + 1) * rule.step)}`) };
+    default:
+      return {};
   }
 }
 
 /** What the rows of working are called: woven sequences get hop arcs, not a row of differences. */
-export const rowsName = (rule: Rule) => (rule.kind === "alt" ? "کمان‌های یکی‌درمیان" : "ردیف اختلاف‌ها");
+export const rowsName = (rule: Rule) => (rule.kind === "alt" ? "کمان‌های یکی‌درمیان" : rule.kind === "ops" || rule.kind === "append" ? "پرش‌ها" : "ردیف اختلاف‌ها");
 
 /** Where to look on the board once the rows are drawn. */
 export function rowsHint(rule: Rule) {
   if (rule.kind === "alt")
     return "روی صفحه، کمان‌های بالای قطار واگن‌های ● را یکی‌درمیان به هم وصل می‌کنند و کمان‌های زیر قطار واگن‌های ▲ را؛ روی هر کمان، گام همان دنباله نوشته شده.";
+  if (rule.kind === "ops" || rule.kind === "append") return "روی صفحه، بالای هر پرش نوشته شده از هر واگن به واگن بعدی چه کاری شد.";
+  if (rule.kind === "power") return "روی صفحه، بالای هر واگن نوشته شده مربع یا مکعب کدام عدد است، و زیر قطار ردیف اختلاف‌ها.";
   return "روی صفحه، ردیف اختلاف‌ها زیر قطار ساخته می‌شود.";
 }
 
@@ -87,6 +110,10 @@ interface TrainProps {
   upTo?: number;
   /** Labels of one hop along strand ● and strand ▲, e.g. ["+۲", "×۲"]. */
   strandSteps?: [string, string];
+  /** Over each wagon (row "notes"), e.g. "۳²". */
+  notes?: string[];
+  /** Over each hop (row "steps"), e.g. "×۲". */
+  steps?: string[];
 }
 
 /** What a wagon says. */
@@ -95,7 +122,7 @@ export function termFa(v: number, letters: boolean) {
   return numFa(v);
 }
 
-export function TrainG({ terms, letters, hidden = null, build = 1, rows = [], reveal = 1, places = false, mark = null, strands = false, upTo, strandSteps }: TrainProps) {
+export function TrainG({ terms, letters, hidden = null, build = 1, rows = [], reveal = 1, places = false, mark = null, strands = false, upTo, strandSteps, notes, steps }: TrainProps) {
   const n = terms.length;
   const shown = Math.min(n, upTo ?? n);
   const cx = (k: number) => cxOf(n, k);
@@ -239,6 +266,33 @@ export function TrainG({ terms, letters, hidden = null, build = 1, rows = [], re
             {`${fa(terms[k - 2])}+${fa(terms[k - 1])}`}
           </text>
           <path d={`M${r3(cx(k) - 0.3)},1.32 L${cx(k)},1.48 L${r3(cx(k) + 0.3)},1.32`} fill="none" stroke={ABOVE} strokeWidth={1.5} vectorEffect="non-scaling-stroke" />
+        </g>,
+      );
+    }
+  }
+  if (rows.includes("notes") && notes) {
+    above.push(<g key="hn">{heading("هر جمله", 0.45, ABOVE)}</g>);
+    for (let k = 0; k < shown; k++) {
+      const o = label("notes", k, shown);
+      if (o <= 0 || hidden === k) continue;
+      above.push(
+        <text key={`n${k}`} x={cx(k)} y={1.1} fontSize={0.42} fontWeight={700} textAnchor="middle" dominantBaseline="central" fill={ABOVE} opacity={r3(o)} {...halo}>
+          {notes[k]}
+        </text>,
+      );
+    }
+  }
+  if (rows.includes("steps") && steps) {
+    above.push(<g key="hp">{heading("پرش‌ها", 0.45, ABOVE)}</g>);
+    for (let k = 0; k + 1 < shown; k++) {
+      const o = label("steps", k, shown - 1);
+      if (o <= 0) continue;
+      above.push(
+        <g key={`p${k}`} opacity={r3(o)}>
+          <path d={`M${r3(cx(k) - 0.15)},1.45 Q${mid(k)},0.85 ${r3(cx(k + 1) + 0.15)},1.45`} fill="none" stroke={ABOVE} strokeWidth={2} strokeDasharray={k % 2 ? "6 3" : undefined} vectorEffect="non-scaling-stroke" />
+          <text x={mid(k)} y={0.62} fontSize={r3(Math.min(0.38, 1.6 / (0.6 * steps[k].length)))} fontWeight={700} textAnchor="middle" dominantBaseline="central" fill={ABOVE} {...halo}>
+            {steps[k]}
+          </text>
         </g>,
       );
     }

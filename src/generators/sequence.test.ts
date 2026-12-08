@@ -8,7 +8,12 @@ import {
   isArithmetic,
   isGeometric,
   isSecondOrder,
+  isDigits,
+  isPowers,
+  isPrimes,
+  isTwoOps,
   letterAt,
+  SEQUENCE_KINDS,
   makeSequenceQuestion,
   sequenceMistake,
   slips,
@@ -19,7 +24,7 @@ import {
   type SequenceQuestionType,
 } from "./sequence";
 
-const TYPES: SequenceQuestionType[] = ["arithmetic", "geometric", "alternate", "second", "additive", "letters", "mixed"];
+const TYPES: SequenceQuestionType[] = [...SEQUENCE_KINDS, "mixed", "all"];
 const LEVELS: Level[] = [1, 2, 3];
 
 describe("sequence arithmetic", () => {
@@ -42,6 +47,15 @@ describe("sequence arithmetic", () => {
       ),
     ).toEqual([1, 20, 3, 17, 5, 14, 7, 11]);
     expect(diffsOf([1, 2, 4, 7, 11])).toEqual([1, 2, 3, 4]);
+    expect(termsOf({ kind: "power", from: 1, p: 2 }, 5)).toEqual([1, 4, 9, 16, 25]);
+    expect(termsOf({ kind: "power", from: 2, p: 3 }, 4)).toEqual([8, 27, 64, 125]);
+    expect(termsOf({ kind: "primes", from: 0 }, 6)).toEqual([2, 3, 5, 7, 11, 13]);
+    expect(termsOf({ kind: "ops", start: 1, a: { op: "×", by: 2 }, b: { op: "+", by: 3 } }, 7)).toEqual([1, 2, 5, 10, 13, 26, 29]);
+    expect(termsOf({ kind: "append", first: 7, step: 0 }, 4)).toEqual([7, 77, 777, 7777]);
+    expect(termsOf({ kind: "append", first: 3, step: 1 }, 4)).toEqual([3, 34, 345, 3456]);
+    expect(termsOf({ kind: "append", first: 9, step: -2 }, 5)).toEqual([9, 97, 975, 9753, 97531]);
+    // Triangle numbers are a growing difference: +2, +3, +4, …
+    expect(termsOf({ kind: "grow", start: 1, first: 2, growth: 1 }, 5)).toEqual([1, 3, 6, 10, 15]);
   });
 
   it("knows the families", () => {
@@ -56,6 +70,16 @@ describe("sequence arithmetic", () => {
     expect(isAdditive([2, 4, 6, 8])).toBe(false);
     expect(isAlternate([1, 20, 3, 17, 5, 14, 7, 11])).toBe(true);
     expect(isAlternate([1, 20, 3, 17, 5, 14])).toBe(false);
+    expect(isPowers([4, 9, 16, 25])).toBe(true);
+    expect(isPowers([8, 27, 64, 125])).toBe(true);
+    expect(isPowers([4, 9, 16, 26])).toBe(false);
+    expect(isPrimes([5, 7, 11, 13])).toBe(true);
+    expect(isPrimes([5, 7, 13, 17])).toBe(false); // 11 skipped
+    expect(isPrimes([3, 5, 7, 9])).toBe(false);
+    expect(isTwoOps([1, 2, 5, 10, 13, 26, 29])).toBe(true);
+    expect(isTwoOps([1, 2, 5, 10, 13, 26, 30])).toBe(false);
+    expect(isDigits([1, 12, 123, 1234])).toBe(true);
+    expect(isDigits([1, 12, 123, 1235])).toBe(false);
   });
 
   it("fills a gap only with what fits every term", () => {
@@ -68,6 +92,13 @@ describe("sequence arithmetic", () => {
     expect(candidates([2, 4, 8, 16], 3)).toEqual([16]);
     // Two strands read as arithmetic or geometric: ×2 and +2 differ on the fourth term.
     expect(candidates([1, 30, 2, 27, 4, 24, 8, 21], 6)).toEqual([8]);
+    expect(candidates([8, 27, 64, 125, 216], 4)).toEqual([216]);
+    expect(candidates([2, 3, 5, 7, 11], 3)).toEqual([7]);
+    expect(candidates([1, 2, 5, 10, 13, 26, 29], 6)).toEqual([29]);
+    expect(candidates([1, 2, 5, 10, 13, 26, 29], 3)).toEqual([10]);
+    expect(candidates([4, 44, 444, 4444, 44444], 2)).toEqual([444]);
+    // A turn seen only once does not count: ×3 then +12 could also follow 2, 6, 18, 54.
+    expect(candidates([2, 6, 18, 54, 162], 4)).toEqual([162]);
   });
 
   it("numbers the alphabet from ا = ۱ to ی = ۳۲", () => {
@@ -94,11 +125,12 @@ function problems(q: SequenceQuestion, type: SequenceQuestionType, level: Level,
   need(q.blank > 0 && q.blank < n, "gap inside, never first");
   if (blank === "last") need(q.blank === n - 1, "gap last");
   if (blank === "mid") need(q.blank < n - 1, "gap in the middle");
+  if (blank === "any") need(q.blank >= 1 && q.blank <= n - 1, "gap anywhere but the first");
   need(n >= 5, "five terms or more");
   // One answer only, among every family the tool teaches.
   const c = candidates(q.terms, q.blank);
   need(c.length === 1 && c[0] === q.answer, "one answer only");
-  const cap = q.letters ? 32 : big ? 9999 : level === 1 ? 200 : level === 2 ? 1000 : 3000;
+  const cap = q.letters ? 32 : q.type === "digits" ? 99_999 : big ? 9999 : level === 1 ? 200 : level === 2 ? 1000 : 3000;
   need(
     q.terms.every((t) => Number.isInteger(t) && t >= 1 && t <= cap),
     "whole terms in range",
@@ -112,7 +144,7 @@ function problems(q: SequenceQuestion, type: SequenceQuestionType, level: Level,
   if (type === "mixed") {
     const allowed = level === 1 ? ["arithmetic", "letters"] : level === 2 ? ["geometric", "alternate", "letters"] : ["second", "additive"];
     need(allowed.includes(q.type), "mixed follows the levels");
-  } else need(q.type === type, "type kept");
+  } else if (type !== "all") need(q.type === type, "type kept");
   need(q.letters === (q.type === "letters"), "letters only in letter questions");
 
   const r = q.rule;
@@ -139,6 +171,23 @@ function problems(q: SequenceQuestion, type: SequenceQuestionType, level: Level,
       need(r.kind === "alt" || r.kind === "grow" || (r.kind === "step" && r.op === "+"), "letter rule");
       if (level < 3) need(r.kind === "step", "plain steps below level 3");
       break;
+    case "triangular":
+      // 1 + 2 + … + o, then +(o + 1), +(o + 2), …
+      need(r.kind === "grow" && r.growth === 1 && r.start === ((r.first - 1) * r.first) / 2 && isSecondOrder(q.terms), "triangle numbers");
+      break;
+    case "powers":
+      need(r.kind === "power" && isPowers(q.terms), "squares or cubes");
+      if (level === 1) need(r.kind === "power" && r.p === 2, "level 1 squares");
+      break;
+    case "primes":
+      need(r.kind === "primes" && isPrimes(q.terms), "primes in a row");
+      break;
+    case "twoOps":
+      need(r.kind === "ops" && n === 7 && isTwoOps(q.terms) && !isArithmetic(q.terms) && !isGeometric(q.terms), "two operations in turn");
+      break;
+    case "digits":
+      need(r.kind === "append" && isDigits(q.terms), "digit pattern");
+      break;
   }
   return bad;
 }
@@ -164,7 +213,7 @@ describe("sequence questions", () => {
     const bad: string[] = [];
     for (const type of TYPES)
       for (const level of LEVELS)
-        for (const blank of ["last", "mid"] as BlankChoice[])
+        for (const blank of ["last", "mid", "any"] as BlankChoice[])
           for (const big of [false, true])
             for (let seed = 0; seed < 2_000; seed++) bad.push(...problems(makeSequenceQuestion(type, level, seed, { blank, big }), type, level, blank, big));
     expect(bad.slice(0, 5)).toEqual([]);
@@ -175,6 +224,21 @@ describe("sequence questions", () => {
       const q = makeSequenceQuestion("arithmetic", 1, seed);
       expect(q.blank).toBe(q.terms.length - 1);
     }
+  });
+
+  it("puts the gap anywhere when asked, not only last", () => {
+    for (const type of TYPES)
+      for (const level of LEVELS) {
+        const places = new Set<number>();
+        for (let seed = 0; seed < 300; seed++) places.add(makeSequenceQuestion(type, level, seed, { blank: "any" }).blank);
+        expect(places.size).toBeGreaterThanOrEqual(4);
+      }
+  });
+
+  it("covers every family in \"all\"", () => {
+    const seen = new Set<string>();
+    for (let seed = 0; seed < 400; seed++) seen.add(makeSequenceQuestion("all", 2, seed).type);
+    expect([...seen].sort()).toEqual([...SEQUENCE_KINDS].sort());
   });
 
   it("names the usual slips", () => {
@@ -220,5 +284,23 @@ describe("sequence questions", () => {
     expect(sequenceMistake(abc, 6)).toBe("offByOne");
     expect(sequenceMistake(abc, 4)).toBe("offByOne");
     expect(sequenceMistake(abc, 5)).toBe("right");
+
+    // 3, 5, 7, 11, ?: 15 is odd but not prime.
+    const pr: SequenceQuestion = { ...base, type: "primes", rule: { kind: "primes", from: 1 }, terms: [3, 5, 7, 11, 13], blank: 4, answer: 13 };
+    expect(sequenceMistake(pr, 13)).toBe("right");
+    const pr2: SequenceQuestion = { ...pr, rule: { kind: "primes", from: 4 }, terms: [11, 13, 17, 19, 23], answer: 23 };
+    expect(sequenceMistake(pr2, 21)).toBe("notPrime");
+
+    // 1, 2, 5, 10, 13, 26, ? (×2, +3): +3 again is 29 → right; ×2 again is 52.
+    const ops: SequenceQuestion = { ...base, type: "twoOps", rule: { kind: "ops", start: 1, a: { op: "×", by: 2 }, b: { op: "+", by: 3 } }, terms: [1, 2, 5, 10, 13, 26, 29], blank: 6, answer: 29 };
+    expect(sequenceMistake(ops, 52)).toBe("wrongOp");
+
+    // 1, 12, 123, 1234, ?: 1234 + 5 = 1239.
+    const dig: SequenceQuestion = { ...base, type: "digits", rule: { kind: "append", first: 1, step: 1 }, terms: [1, 12, 123, 1234, 12345], blank: 4, answer: 12345 };
+    expect(sequenceMistake(dig, 1239)).toBe("addDigit");
+
+    // 4, 9, 16, 25, ?: 49 is one square too far.
+    const sq: SequenceQuestion = { ...base, type: "powers", rule: { kind: "power", from: 2, p: 2 }, terms: [4, 9, 16, 25, 36], blank: 4, answer: 36 };
+    expect(sequenceMistake(sq, 49)).toBe("offByOne");
   });
 });

@@ -13,6 +13,7 @@ import { useRef, useState, type ReactNode } from "react";
 import type { Arrangement, FPerson } from "@/generators/seating";
 import { fa } from "@/tools/registry";
 import { ordinal, rankWords } from "./text";
+import css from "./Seating.module.css";
 
 export const INK = "#0f172a";
 export const SOFT = "#5b6476";
@@ -425,7 +426,7 @@ export function PlaceFigure({ geo, names, seatOf, locked, selected = null, onSel
         const m = marks?.(i) ?? null;
         const note = notes?.(i);
         return (
-          <g key={`seat${i}`} onClick={() => tapSeat(i)} style={live ? { cursor: "pointer" } : undefined} role={live ? "button" : undefined} tabIndex={live ? 0 : undefined} aria-label={live ? `جای ${fa(i + 1)}` : undefined} onKeyDown={live ? key(() => tapSeat(i)) : undefined}>
+          <g key={`seat${i}`} className={css.focusable} onClick={() => tapSeat(i)} style={live ? { cursor: "pointer" } : undefined} role={live ? "button" : undefined} tabIndex={live ? 0 : undefined} aria-label={live ? `جای ${fa(i + 1)}` : undefined} onKeyDown={live ? key(() => tapSeat(i)) : undefined}>
             <SlotShape s={s} fill={asked === i ? "#fff6db" : "#fff"} stroke={selected !== null && live ? ACCENT : SOFT} dash="0.14 0.09" />
             {asked === i && who(i) < 0 && (
               <text x={s.x} y={s.y} dy="0.35em" fontSize={0.45} fontWeight={800} textAnchor="middle" fill={INK}>
@@ -462,6 +463,8 @@ export function PlaceFigure({ geo, names, seatOf, locked, selected = null, onSel
         return (
           <g
             key={`p${p}`}
+            className={css.focusable}
+            transform={sel ? "translate(0 -0.08)" : undefined}
             onPointerDown={(e) => down(p, e)}
             onPointerMove={move}
             onPointerUp={up}
@@ -477,7 +480,21 @@ export function PlaceFigure({ geo, names, seatOf, locked, selected = null, onSel
             aria-pressed={live && !lock ? sel : undefined}
             onKeyDown={live && !lock ? key(() => tapPerson(p)) : undefined}
           >
+            {/* Selected: lifted a little over a soft shadow, a thin double ring, and a ✓ badge (not colour alone). */}
+            {sel && (
+              <rect
+                x={r4(at.x - TW / 2 + 0.07)}
+                y={r4(at.y - TH / 2 + 0.17)}
+                width={TW - 0.1}
+                height={TH - 0.1}
+                rx={maleOf ? (maleOf(p) ? 0.05 : (TH - 0.1) / 2) : 0.14}
+                fill="#0f172a"
+                opacity={0.14}
+                pointerEvents="none"
+              />
+            )}
             <rect
+              className={css.tokenFace}
               x={r4(at.x - TW / 2 + 0.05)}
               y={r4(at.y - TH / 2 + 0.05)}
               width={TW - 0.1}
@@ -485,9 +502,27 @@ export function PlaceFigure({ geo, names, seatOf, locked, selected = null, onSel
               rx={maleOf ? (maleOf(p) ? 0.05 : (TH - 0.1) / 2) : 0.14}
               fill={sel ? "#eef2ff" : lock ? "#efe2c6" : "#fff"}
               stroke={sel || strong ? ACCENT : INK}
-              strokeWidth={sel || strong ? 0.09 : 0.04}
-              strokeDasharray={sel ? "0.16 0.08" : undefined}
+              strokeWidth={sel ? 0.05 : strong ? 0.09 : 0.04}
             />
+            {sel && (
+              <>
+                <rect
+                  x={r4(at.x - TW / 2 - 0.02)}
+                  y={r4(at.y - TH / 2 - 0.02)}
+                  width={TW + 0.04}
+                  height={TH + 0.04}
+                  rx={maleOf ? (maleOf(p) ? 0.08 : (TH + 0.04) / 2) : 0.2}
+                  fill="none"
+                  stroke={ACCENT}
+                  strokeWidth={0.03}
+                  pointerEvents="none"
+                />
+                <circle cx={r4(at.x - TW / 2 + 0.06)} cy={r4(at.y + TH / 2 - 0.04)} r={0.15} fill={ACCENT} stroke="#fff" strokeWidth={0.03} pointerEvents="none" />
+                <text x={r4(at.x - TW / 2 + 0.06)} y={r4(at.y + TH / 2 - 0.04)} dy="0.35em" fontSize={0.2} fontWeight={800} textAnchor="middle" fill="#fff" pointerEvents="none">
+                  ✓
+                </text>
+              </>
+            )}
             <text x={at.x} y={at.y} dy="0.36em" fontSize={0.36} fontWeight={800} textAnchor="middle" fill={INK} pointerEvents="none">
               {name}
             </text>

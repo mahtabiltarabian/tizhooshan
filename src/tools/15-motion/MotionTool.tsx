@@ -892,6 +892,17 @@ export function MotionTool() {
           <>
             <h2 className={styles.progress}>چرخ‌دنده‌ها را بچین</h2>
             <p className={styles.note}>الف را دسته می‌چرخاند. تعداد دندانه هر چرخ‌دنده را عوض کن، یا چرخ‌دنده اضافه و کم کن. روی صفحه هم می‌توانی چرخ‌دنده را انتخاب کنی.</p>
+            <CountRow
+              label="چرخ‌دنده"
+              count={teeth.length}
+              min={2}
+              max={6}
+              onAdd={() => setTeeth([...teeth, 12])}
+              onRemove={() => {
+                setTeeth(teeth.slice(0, -1));
+                setSelected(Math.min(selected, teeth.length - 2));
+              }}
+            />
             <ul className={styles.pairs}>
               {teeth.map((t, i) => (
                 <li key={i} style={selected === i ? { background: "var(--accent-soft)", borderRadius: 10 } : undefined}>
@@ -908,22 +919,18 @@ export function MotionTool() {
                 </li>
               ))}
             </ul>
-            <div className={styles.row} style={{ marginTop: 8 }}>
-              <button className={styles.clear} disabled={teeth.length >= 6} onClick={() => setTeeth([...teeth, 12])}>
-                + چرخ‌دنده
-              </button>
-              <button
-                className={styles.clear}
-                disabled={teeth.length <= 2}
-                onClick={() => {
-                  setTeeth(teeth.slice(0, -1));
-                  setSelected(Math.min(selected, teeth.length - 2));
-                }}
-              >
-                − چرخ‌دنده
-              </button>
-            </div>
             <DriverChips driver={driver} onDriver={setDriver} />
+            <div className={styles.rules}>
+              <p>
+                <b>قانون جهت:</b> دو چرخ‌دنده درگیر همیشه برعکس هم می‌چرخند. پس ۱، ۳، ۵، … هم‌جهت با الف‌اند و ۲، ۴، … برعکس.
+              </p>
+              <p>
+                <b>قانون دور:</b> دندانه‌هایی که از جای درگیری رد می‌شوند در هر دو چرخ برابرند: <bdi dir="ltr">دندانه × دور = دندانه × دور</bdi>.
+              </p>
+              <p>
+                <b>ترفند:</b> چرخ‌دنده‌های وسط فقط جهت را عوض می‌کنند، نه سرعتِ آخری را: دور آخری = دندانه اولی ÷ دندانه آخری.
+              </p>
+            </div>
             <button className={styles.toggle} aria-pressed={showArrows} onClick={() => setShowArrows(!showArrows)} style={{ marginTop: 8 }}>
               {showArrows ? "✓ " : ""}فلش جهت روی همه
             </button>
@@ -942,6 +949,7 @@ export function MotionTool() {
           <>
             <h2 className={styles.progress}>قرقره‌ها و تسمه</h2>
             <p className={styles.note}>تسمه ساده جهت را نگه می‌دارد؛ تسمه ضربدری برعکس می‌کند. قرقره کوچک‌تر تندتر می‌چرخد.</p>
+            <CountRow label="قرقره" count={pulleys.length} min={2} max={4} onAdd={() => setPulleys([...pulleys, 20])} onRemove={() => setPulleys(pulleys.slice(0, -1))} />
             <ul className={styles.pairs}>
               {pulleys.map((d, i) => (
                 <li key={i} style={{ flexWrap: "wrap" }}>
@@ -966,15 +974,18 @@ export function MotionTool() {
                 </li>
               ))}
             </ul>
-            <div className={styles.row} style={{ marginTop: 8 }}>
-              <button className={styles.clear} disabled={pulleys.length >= 4} onClick={() => setPulleys([...pulleys, 20])}>
-                + قرقره
-              </button>
-              <button className={styles.clear} disabled={pulleys.length <= 2} onClick={() => setPulleys(pulleys.slice(0, -1))}>
-                − قرقره
-              </button>
-            </div>
             <DriverChips driver={driver} onDriver={setDriver} />
+            <div className={styles.rules}>
+              <p>
+                <b>قانون جهت:</b> تسمه ساده (‖) جهت را نگه می‌دارد؛ تسمه ضربدری (✕) جهت را برعکس می‌کند.
+              </p>
+              <p>
+                <b>قانون دور:</b> تسمه روی هر دو قرقره به یک اندازه راه می‌رود: <bdi dir="ltr">قطر × دور = قطر × دور</bdi>.
+              </p>
+              <p>
+                <b>ترفند:</b> قرقره نصف اندازه، دو برابر تند می‌چرخد. برای جهت، فقط تسمه‌های ضربدری را بشمار: زوج بود، هم‌جهت؛ فرد بود، برعکس.
+              </p>
+            </div>
             <ExploreFooter onNew={randomExample} onShow={() => startShow("belts")} showLabel="نشانم بده: جهت و دور هر قرقره" />
           </>
         )}
@@ -1469,14 +1480,36 @@ function ExploreFooter({ onNew, onShow, showLabel }: { onNew: () => void; onShow
   );
 }
 
+/**
+ * Add or take away a gear or pulley. It sits above the list, so it stays put
+ * while the list grows; the count has a fixed width, so the buttons never move.
+ */
+function CountRow({ label, count, min, max, onAdd, onRemove }: { label: string; count: number; min: number; max: number; onAdd: () => void; onRemove: () => void }) {
+  return (
+    <div className={styles.row} style={{ margin: "4px 0 8px", alignItems: "center" }} role="group" aria-label={`تعداد ${label}`}>
+      <button className={styles.clear} disabled={count <= min} onClick={onRemove} style={{ flex: "0 0 34%", minWidth: 0 }}>
+        − {label}
+      </button>
+      <output aria-live="polite" style={{ flex: "1 1 0", minWidth: 0, textAlign: "center", fontWeight: 700, fontVariantNumeric: "tabular-nums" }}>
+        {fa(count)} {label}
+      </output>
+      <button className={styles.clear} disabled={count >= max} onClick={onAdd} style={{ flex: "0 0 34%", minWidth: 0 }}>
+        + {label}
+      </button>
+    </div>
+  );
+}
+
 function Stepper({ label, onLess, onMore, lessOff, moreOff }: { label: string; onLess: () => void; onMore: () => void; lessOff: boolean; moreOff: boolean }) {
   return (
     <div className={styles.row} style={{ flex: 1, marginTop: 4 }}>
-      <button className={styles.clear} onClick={onLess} disabled={lessOff} aria-label="کمتر" style={{ maxWidth: 52 }}>
+      <button className={styles.clear} onClick={onLess} disabled={lessOff} aria-label="کمتر" style={{ flex: "0 0 52px", maxWidth: 52 }}>
         −
       </button>
-      <span className={styles.stepperLabel}>{label}</span>
-      <button className={styles.clear} onClick={onMore} disabled={moreOff} aria-label="بیشتر" style={{ maxWidth: 52 }}>
+      <span className={styles.stepperLabel} style={{ flex: "1 1 0", minWidth: "6em", fontVariantNumeric: "tabular-nums" }}>
+        {label}
+      </span>
+      <button className={styles.clear} onClick={onMore} disabled={moreOff} aria-label="بیشتر" style={{ flex: "0 0 52px", maxWidth: 52 }}>
         +
       </button>
     </div>
