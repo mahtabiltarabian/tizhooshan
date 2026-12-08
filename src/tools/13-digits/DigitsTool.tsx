@@ -39,6 +39,7 @@ import { DotsExploreBoard, RectBoard, SIEVE_PRIMES, SieveBoard } from "./NumberB
 import { DotsExplore, RectExplore, SieveExplore } from "./NumberExplore";
 import { CardsG, ChartKeyG, CHART_CELL, HundredChartG, MatchG, matchView, moveFrame, RowG, SLOT_H, type Spot } from "./Pictures";
 import { playMs } from "@/toolkit/speed";
+import { EXPLORE_TODO, SHOW_HELP, type Help } from "./howTo";
 
 type Mode = "explore" | "show" | "try";
 /**
@@ -68,15 +69,6 @@ const SHOW_AREAS: [Area, string][] = [
 ];
 /** The show-me area that goes with an explore area. */
 const showAreaFor = (a: Area): Area => (SHOW_AREAS.some(([x]) => x === a) ? a : a === "rect" || a === "sieve" ? "prime" : "count");
-const SHOW_INTRO: Record<MoreType, string> = {
-  lcm: "«دوباره با هم» یعنی کوچک‌ترین مضرب مشترک (ک.م.م): پرش‌های هر عدد روی محور خودش، اولین بار در ک.م.م به هم می‌رسند. «تکه‌های برابرِ بلندترین» یعنی بزرگ‌ترین شمارنده مشترک (ب.م.م).",
-  crypt: "ستون به ستون، از یکان، با ده‌بر. هر ستونی که فقط یک حرفِ ناشناخته دارد، آن حرف را معلوم می‌کند.",
-  signs: "علامت‌ها گذاشته می‌شوند و حاصل به ترتیب درست حساب می‌شود؛ خط زیر هر سطر نشان می‌دهد کدام بخش اول حساب می‌شود.",
-  pages: "صفحه‌ها را دسته کن: یک‌رقمی (۱ تا ۹)، دورقمی (۱۰ تا ۹۹)، سه‌رقمی (از ۱۰۰). هر دسته: تعداد صفحه × تعداد رقم.",
-  prime: "عدد اول دقیقاً دو شمارنده دارد: ۱ و خودش. شمارنده‌ها جفت‌جفت پیدا می‌شوند (d و عدد ÷ d)؛ تا جایی امتحان کن که d × d از عدد بیشتر شود. برای عددهای بزرگ‌تر، درخت عامل‌ها را بکش.",
-  parity: "هر عدد را جفت‌جفت بچین: عدد فرد یک نقطه تنها دارد. در جمع، نقطه‌های تنها با هم جفت می‌شوند؛ پس فقط تعداد عددهای فرد مهم است. در پرسش‌های «ممکن است؟» چیزی را پیدا کن که زوج یا فرد بودنش هیچ‌وقت عوض نمی‌شود.",
-  units: "فقط رقم یکان مهم است. توان‌های پشت‌سرهم رقم یکانِ چرخه‌دار دارند؛ باقی‌مانده تقسیم توان بر طول چرخه، خانه چرخه را می‌گوید (باقی‌مانده ۰ = خانه آخر).",
-};
 
 const moreOf = (a: MoreType, level: Level, seed: number) => makeDigitsQuestion(a, level, seed) as MoreQuestion;
 /** Playback length of a worked solution: about 1.6 s a step. */
@@ -508,7 +500,7 @@ export function DigitsTool() {
           </label>
         ) : (
           <p className={styles.stepText} style={{ margin: 0 }}>
-            {inTry ? (checked === null ? "اول فکر کن، بعد جواب بده" : practice.exam ? "جوابت ثبت شد" : "جواب و راه‌حل روی صفحه است؛ «نمونه تازه» را بزن") : area === "cards" ? (builtStr ? <>عدد: {numFa(builtStr)}</> : "یک کارت را بزن تا در اولین خانه خالی بنشیند") : caption}
+            {inTry ? (checked === null ? "اول فکر کن، بعد جواب بده" : practice.exam ? "جوابت ثبت شد" : "جواب و راه‌حل روی صفحه است؛ «نمونه تازه» را بزن") : area === "cards" ? (builtStr ? <>عدد: {numFa(builtStr)}</> : "یک کارت پایین را بزن؛ خانه‌ها از چپ پر می‌شوند") : caption}
           </p>
         )}
       </section>
@@ -535,6 +527,13 @@ export function DigitsTool() {
               </button>
             ))}
           </div>
+        )}
+
+        {mode === "explore" && area in EXPLORE_TODO && (
+          <p className={own.todo}>
+            <b>چه کار باید بکنی؟ </b>
+            {EXPLORE_TODO[area as keyof typeof EXPLORE_TODO]}
+          </p>
         )}
 
         {mode === "explore" && area === "crypt" && moreQ?.type === "crypt" && (
@@ -564,7 +563,7 @@ export function DigitsTool() {
         {mode === "show" && moreQ && (
           <>
             <h2>{SHOW_AREAS.find(([a]) => a === area)?.[1]}</h2>
-            <p className={styles.note}>{SHOW_INTRO[moreQ.type]}</p>
+            <HelpBox h={SHOW_HELP[moreQ.type]} />
             <MoreKnobs
               level={exLevel}
               onLevel={(l) => {
@@ -616,34 +615,36 @@ export function DigitsTool() {
                 برگرداندن همه
               </button>
             </div>
-            <p className={styles.note}>روی کارت پایین بزن تا در اولین خانه خالی بنشیند؛ روی کارت بالا بزن تا برگردد. زیر هر خانه، ارزش مکانی رقم نوشته می‌شود.</p>
-
-            <h2 className={styles.progress}>۲. شرط (اختیاری)</h2>
-            <div className={styles.chipsRow} role="radiogroup" aria-label="شرط" style={{ flexWrap: "wrap" }}>
-              {([null, "even", "odd", "div3", "div4", "div5", "div9"] as (Cond | null)[]).map((c) => (
-                <button key={c ?? "none"} role="radio" aria-checked={cond === c} onClick={() => setCond(c)} style={{ flex: "1 0 28%" }}>
-                  {c ? COND_FA[c].replace("بخش‌پذیر ", "") : "بی‌شرط"}
-                </button>
-              ))}
-            </div>
-            {cond && <p className={styles.note}>{COND_RULE[cond]}.</p>}
-            <div className={styles.row}>
-              <button className={styles.clear} onClick={() => autoBuild("max")}>
-                بزرگ‌ترین را بچین
-              </button>
-              <button className={styles.clear} onClick={() => autoBuild("min")}>
-                کوچک‌ترین را بچین
-              </button>
-            </div>
-            {cardMsg && <p className={`${styles.status} ${styles.warn}`}>{cardMsg}</p>}
+            <p className={styles.note}>برای برگرداندن یک کارت، روی همان کارت در خانه‌های بالا بزن. زیر هر خانه، ارزش رقمِ آن خانه نوشته می‌شود (مثلاً ۳ در صدگان یعنی ۳۰۰).</p>
             <CardFacts s={builtStr} total={hand.length} />
+
+            <details className={own.more} open={cond !== null || cardMsg !== null}>
+              <summary>۲. با شرط بساز (زوج، فرد، بخش‌پذیر…)</summary>
+              <div className={styles.chipsRow} role="radiogroup" aria-label="شرط" style={{ flexWrap: "wrap" }}>
+                {([null, "even", "odd", "div3", "div4", "div5", "div9"] as (Cond | null)[]).map((c) => (
+                  <button key={c ?? "none"} role="radio" aria-checked={cond === c} onClick={() => setCond(c)} style={{ flex: "1 0 28%" }}>
+                    {c ? COND_FA[c] : "بی‌شرط"}
+                  </button>
+                ))}
+              </div>
+              {cond && <p className={styles.note}>قاعده: {COND_RULE[cond]}.</p>}
+              <p className={styles.note}>خودت بساز، یا اگر گیر کردی، ابزار برایت بچیند:</p>
+              <div className={styles.row}>
+                <button className={styles.clear} onClick={() => autoBuild("max")}>
+                  بزرگ‌ترین را بچین
+                </button>
+                <button className={styles.clear} onClick={() => autoBuild("min")}>
+                  کوچک‌ترین را بچین
+                </button>
+              </div>
+              {cardMsg && <p className={`${styles.status} ${styles.warn}`}>{cardMsg}</p>}
+            </details>
           </>
         )}
 
         {mode === "explore" && area === "match" && (
           <>
-            <h2 className={styles.progress}>چوب‌ها را جابه‌جا کن</h2>
-            <p className={styles.note}>روی یک چوب بزن تا بلند شود (بالا می‌رود و دورش خط می‌افتد)، بعد روی یک جای خالی خط‌چین بزن. علامت = ثابت است.</p>
+            <p className={styles.note}>چوبِ بلندشده بالا می‌رود و دورش خط می‌افتد. علامت = ثابت است.</p>
             <MatchKnobs level={exLevel} onLevel={(l) => freshPuzzle(l)} onNew={() => freshPuzzle()} />
             <button
               className={styles.clear}
@@ -658,19 +659,23 @@ export function DigitsTool() {
             </button>
             {stickMsg && <p className={`${styles.status} ${styles.warn}`}>{stickMsg}</p>}
             <p className={`${styles.status} ${readEquation(puzzle.lens, sticksNow)?.holds ? styles.good : styles.info}`}>
-              {caption} · جابه‌جایی‌ها: {fa(stickDiff(puzzle.start, sticksNow).removed)}
+              {caption}؛ جابه‌جایی‌ها: {fa(stickDiff(puzzle.start, sticksNow).removed)}
             </p>
             <p className={styles.note}>
               معما: {equationFa(puzzle, puzzle.start)} — با {fa(puzzle.moves)} جابه‌جایی درست می‌شود. راه‌حل را در «نشانم بده» ببین.
             </p>
-            <p className={styles.note}>رقم‌های چوب‌کبریتی همان شکل‌های هفت‌خطی کتاب‌های معما هستند (رقم‌های لاتین)؛ رقم‌های فارسی با چوب ساخته نمی‌شوند.</p>
+            <details className={own.more}>
+              <summary>چرا رقم‌ها لاتین‌اند؟</summary>
+              رقم‌های چوب‌کبریتی همان شکل‌های هفت‌خطی کتاب‌های معما هستند (رقم‌های لاتین)؛ رقم‌های فارسی با چوب ساخته نمی‌شوند.
+            </details>
           </>
         )}
 
         {mode === "show" && area === "count" && (
           <>
             <h2>شمارش رقم، جایگاه به جایگاه</h2>
-            <p className={styles.note}>هر جایگاه را جدا بشمار: اول یکان، بعد دهگان، بعد صدگان. عددی مثل ۱۱ دو بار شمرده می‌شود (یک بار در یکان، یک بار در دهگان).</p>
+            <HelpBox h={SHOW_HELP.count} />
+            <p className={styles.note} style={{ fontWeight: 700 }}>کدام رقم را بشماریم؟</p>
             <div className={styles.chipsRow} role="radiogroup" aria-label="رقم" style={{ flexWrap: "wrap" }}>
               {[1, 2, 3, 4, 5, 6, 7, 8, 9].map((d) => (
                 <button key={d} role="radio" aria-checked={countD === d} onClick={() => setCountD(d)} style={{ flex: "1 0 18%" }}>
@@ -713,13 +718,14 @@ export function DigitsTool() {
                 </tr>
               </tfoot>
             </table>
-            <p className={styles.note}>در هر صدتایی کامل، رقم {fa(countD)} ده بار در یکان و ده بار در دهگان می‌آید. در صدگان، {fa(countD * 100)} تا {fa(countD * 100 + 99)} هر کدام یک بار.</p>
+            <p className={styles.note}>در صدگان، {fa(countD * 100)} تا {fa(countD * 100 + 99)} هر کدام یک بار رقم {fa(countD)} دارند.</p>
           </>
         )}
 
         {mode === "show" && area === "match" && (
           <>
             <h2>جابه‌جایی چوب</h2>
+            <HelpBox h={SHOW_HELP.match} />
             <p className={styles.note}>
               معما: {equationFa(puzzle, puzzle.start)}. {puzzle.moves === 1 ? "یک چوب" : "دو چوب، یکی پس از دیگری،"} از جای قبلی بلند می‌شود و در جای خط‌چین می‌نشیند.
             </p>
@@ -768,6 +774,28 @@ export function DigitsTool() {
   );
 }
 
+/** The explanation of a topic: the rule, a quick trick, and more folded away. */
+function HelpBox({ h }: { h: Help }) {
+  return (
+    <div className={own.help}>
+      <p>
+        <b>قاعده: </b>
+        {h.rule}
+      </p>
+      <p>
+        <b>میان‌بُر: </b>
+        {h.trick}
+      </p>
+      {h.more && (
+        <details>
+          <summary>بیشتر بدان ▾</summary>
+          <p>{h.more}</p>
+        </details>
+      )}
+    </div>
+  );
+}
+
 function MoreKnobs({ level, onLevel, onNew }: { level: Level; onLevel: (l: Level) => void; onNew: () => void }) {
   return (
     <>
@@ -805,8 +833,7 @@ function CryptExplore(p: CryptExploreProps) {
   const solved = !!c && c.holds && !repeated && !lead;
   return (
     <>
-      <h2>به هر حرف یک رقم بده</h2>
-      <p className={styles.note}>{CRYPT_RULE} حاصل با رقم‌های تو کنار جمع نوشته می‌شود و زیر هر ستون ✓ یا ✗ می‌آید.</p>
+      <p className={styles.note}>قانون: {CRYPT_RULE}</p>
       <LetterPad letters={p.q.letters} value={p.vals} active={p.active} onActive={p.onActive} onChange={p.onVals} />
       <button className={styles.clear} style={{ marginTop: 6 }} onClick={() => p.onVals(p.q.letters.map(() => null))} disabled={!used.length}>
         پاک کردن رقم‌ها

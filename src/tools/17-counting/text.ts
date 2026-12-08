@@ -130,6 +130,12 @@ function pigeonGoal(q: PigeonholeQuestion, thing: string): string {
 }
 
 export function countingPrompt(q: CountingQuestion, paper = false): string {
+  const text = promptText(q);
+  // On paper the conditions follow the question; on screen they are a list under it.
+  return paper ? `${text} ${countingRules(q).filter((r) => !text.includes(r)).join(" ")}` : text;
+}
+
+function promptText(q: CountingQuestion): string {
   switch (q.type) {
     case "tree": {
       if (q.variant === "either") return `برای رفتن به اردو، علی می‌تواند با یکی از ${fa(q.sizes[0])} اتوبوس برود یا با یکی از ${fa(q.sizes[1])} قطار. به چند راه می‌تواند برود؟`;
@@ -147,13 +153,12 @@ export function countingPrompt(q: CountingQuestion, paper = false): string {
       if (q.ctx === "digits") {
         const ds = q.items.map(fa).join("، ");
         const kind = q.cond === "even" ? `زوجِ ${digitsWord(q.k)}` : digitsWord(q.k);
-        const zero = q.cond === "noLeadingZero" ? " (یادت باشد عدد با صفر شروع نمی‌شود.)" : "";
-        return `با رقم‌های ${ds} چند عدد ${kind} بدون رقم تکراری می‌شود ساخت؟${zero}`;
+        return `با رقم‌های ${ds} چند عدد ${kind} بدون رقم تکراری می‌شود ساخت؟`;
       }
       const names = and(q.items.map((p) => PEOPLE[p]));
       const A = PEOPLE[q.items[0]];
       const B = PEOPLE[q.items[1]];
-      if (q.k < q.n) return `${names} مسابقه دو می‌دهند. به چند حالت ممکن است نفر ${and(ordinals.slice(0, q.k))} مشخص شوند؟`;
+      if (q.k < q.n) return `${names} مسابقه دو می‌دهند. به چند حالت ممکن است نفر ${and(ordinals.slice(0, q.k))} مشخص شوند؟ (هیچ دو نفری با هم به خط پایان نمی‌رسند.)`;
       const cond =
         q.cond === "together" ? ` ${A} و ${B} می‌خواهند کنار هم باشند.` : q.cond === "notAdjacent" ? ` ${A} و ${B} نباید کنار هم باشند.` : q.cond === "atEnd" ? ` ${A} باید یکی از دو سرِ ردیف باشد.` : "";
       return `${names} می‌خواهند برای عکس در یک ردیف بایستند.${cond} به چند حالت می‌توانند بایستند؟`;
@@ -164,7 +169,7 @@ export function countingPrompt(q: CountingQuestion, paper = false): string {
       const names = and(q.items.map((_, i) => itemName(q, i)));
       if (q.ctx === "fruit") {
         const cond = q.cond === "must" ? ` ${A} حتماً باید در سبد باشد.` : q.cond === "notBoth" ? ` ${A} و ${B} با هم در سبد نباشند.` : "";
-        return `از ${fa(q.n)} میوه (${names}) می‌خواهیم ${fa(q.k)} میوه در سبد بگذاریم.${cond} به چند حالت؟ (ترتیب مهم نیست.)`;
+        return `از ${fa(q.n)} میوه (${names}) می‌خواهیم ${fa(q.k)} میوه در سبد بگذاریم.${cond} به چند حالت؟`;
       }
       const cond = q.cond === "must" ? ` ${A} حتماً در گروه است.` : q.cond === "notBoth" ? ` ${A} و ${B} با هم در یک گروه نمی‌روند.` : "";
       return `از ${names} باید یک گروه ${fa(q.k)} نفره انتخاب شود.${cond} چند گروه مختلف ممکن است؟`;
@@ -179,8 +184,8 @@ export function countingPrompt(q: CountingQuestion, paper = false): string {
         ? `در یک مسابقه ${fa(q.n)} تیم هستند و هر دو تیم یک بار با هم بازی می‌کنند. روی هم چند بازی انجام می‌شود؟`
         : `${fa(q.n)} نفر به هم رسیدند و هر دو نفر یک بار با هم دست دادند. روی هم چند دست‌دادن شد؟`;
     case "grid": {
-      const cond = q.cond === "block" ? " از گره ✗ نمی‌شود گذشت." : q.cond === "through" ? " باید از گره ★ گذشت." : "";
-      return `در این شبکه ${fa(q.a)} در ${fa(q.b)}، از «الف» تا «ب» روی خط‌ها فقط به راست یا بالا می‌رویم.${cond} چند راه هست؟${paper ? "" : ""}`;
+      const cond = q.cond === "block" ? " یک گره بسته (✗) دارد." : q.cond === "through" ? " یک گره ستاره‌دار (★) دارد." : "";
+      return `در این شبکه (${fa(q.a)} خانه پهنا و ${fa(q.b)} خانه بلندی)، از «الف» تا «ب» روی خط‌ها فقط به راست یا بالا می‌رویم.${cond ? ` شبکه${cond}` : ""} چند راه مختلف هست؟`;
     }
     case "pigeonhole": {
       const thing = q.ctx === "socks" ? "جوراب" : "مهره";
@@ -200,7 +205,88 @@ export function countingPrompt(q: CountingQuestion, paper = false): string {
                 : q.variant === "coinDie"
                   ? "یک سکه و یک تاس می‌اندازیم."
                   : "دو تاس (یکی سفید، یکی سیاه) می‌اندازیم.";
-      return `${start} احتمال اینکه ${probEventText(q)} چقدر است؟ جواب را کسر بنویس: تعداد حالت‌های خوب بر تعداد همه حالت‌ها.`;
+      return `${start} احتمال اینکه ${probEventText(q)} چقدر است؟`;
+    }
+  }
+}
+
+// ── The conditions of a question, said out loud ──
+
+/**
+ * The conditions a child must know to count the right thing: does order
+ * matter, can a thing repeat, are the people (coins, dice) told apart, is
+ * everything equally likely. Shown as a short list under the question.
+ */
+export function countingRules(q: CountingQuestion): string[] {
+  switch (q.type) {
+    case "tree": {
+      if (q.variant === "either") return ["علی فقط با یک وسیله می‌رود: یا یکی از اتوبوس‌ها، یا یکی از قطارها (هر دو با هم نه).", "هر اتوبوس و هر قطار یک راه جداست."];
+      if (q.variant === "roads") return ["هر راه یا از «ب» می‌گذرد یا مستقیم است.", "در راهی که از «ب» می‌گذرد، یک جاده تا «ب» و یک جاده از «ب» تا «پ» انتخاب می‌شود.", "به عقب برنمی‌گردیم."];
+      const g = TREE_GROUPS[q.ctx === "menu" ? "menu" : "outfit"];
+      const out = [`از هر دسته دقیقاً یکی انتخاب می‌شود (${and(q.sizes.map((_, i) => `یک ${g[i].name}`))}).`, "دو حالت وقتی فرق دارند که دست‌کم در یک چیز فرق کنند."];
+      if (q.forbid) out.push("حالت‌هایی که آن دو با هم باشند حساب نمی‌شوند.");
+      return out;
+    }
+    case "arrange": {
+      if (q.ctx === "digits") {
+        const out = ["هر رقم حداکثر یک بار به کار می‌رود (تکرار ممنوع).", `ترتیب مهم است: ${ltr("۱۲")} و ${ltr("۲۱")} دو عدد جدا هستند.`];
+        out.push(q.k < q.n ? "لازم نیست همه رقم‌ها به کار بروند." : "همه رقم‌ها به کار می‌روند.");
+        if (q.cond === "noLeadingZero") out.push("رقم اول عدد صفر نیست.");
+        if (q.cond === "even") out.push("عدد زوج است: رقم یکانش زوج است.");
+        return out;
+      }
+      const A = PEOPLE[q.items[0]];
+      const B = PEOPLE[q.items[1]];
+      if (q.k < q.n) return [`ترتیب مهم است: «اول ${A}، دوم ${B}» با «اول ${B}، دوم ${A}» فرق دارد.`, "هر نفر فقط یک جایگاه می‌گیرد (تکرار نداریم).", `فقط جایگاه ${and(ordinals.slice(0, q.k))} مهم است؛ بقیه حساب نمی‌شوند.`];
+      const out = ["ترتیب مهم است: اگر دو نفر جایشان را عوض کنند، عکس تازه‌ای است.", "همه در عکس هستند و هر نفر فقط یک جا دارد (تکرار نداریم)."];
+      if (q.cond === "together") out.push(`${A} و ${B} باید کنار هم باشند (کدام طرفِ کدام، فرقی نمی‌کند؛ هر دو حساب است).`);
+      if (q.cond === "notAdjacent") out.push(`${A} و ${B} هیچ‌وقت کنار هم نیستند.`);
+      if (q.cond === "atEnd") out.push(`${A} اولِ ردیف یا آخرِ ردیف است.`);
+      return out;
+    }
+    case "choose": {
+      const A = itemName(q, 0);
+      const B = itemName(q, 1);
+      const out =
+        q.ctx === "fruit"
+          ? [`ترتیب مهم نیست: «${A} و ${B}» همان «${B} و ${A}» است.`, "از هر میوه فقط یکی داریم (تکرار ممنوع)."]
+          : ["ترتیب مهم نیست: گروه فقط اعضایش را دارد، نه نفر اول و دوم.", "هر نفر حداکثر یک بار در گروه است."];
+      if (q.cond === "must") out.push(`فقط گروه‌هایی که ${A} را دارند حساب می‌شوند.`);
+      if (q.cond === "notBoth") out.push(`گروه‌هایی که ${A} و ${B} را با هم دارند حساب نمی‌شوند؛ یکی از آن دو تنها اشکالی ندارد.`);
+      return out;
+    }
+    case "handshake": {
+      const teams = q.ctx === "teams";
+      const out = teams
+        ? ["هر دو تیم دقیقاً یک بار با هم بازی می‌کنند.", "بازی تیم الف با تیم ب همان بازی ب با الف است (یک بار حساب می‌شود)."]
+        : ["هر دو نفر دقیقاً یک بار با هم دست می‌دهند و کسی با خودش دست نمی‌دهد.", "دست‌دادن سارا با علی همان دست‌دادن علی با ساراست (یک بار حساب می‌شود)."];
+      if (q.variant === "twins") out.push("هیچ‌کس با دوقلوی خودش دست نمی‌دهد.");
+      return out;
+    }
+    case "grid": {
+      const out = ["فقط روی خط‌ها راه می‌روی، و فقط به راست → یا بالا ↑.", "دو راه وقتی فرق دارند که دست‌کم یک تکه‌خطِ متفاوت داشته باشند."];
+      if (q.cond === "block") out.push("از گره ✗ نمی‌شود گذشت.");
+      if (q.cond === "through") out.push("راه باید از گره ★ بگذرد.");
+      return out;
+    }
+    case "pigeonhole":
+      return ["چشم‌بسته برمی‌داریم: رنگ را نمی‌بینیم.", "چیزی را که برداشتیم برنمی‌گردانیم.", "«مطمئن باشیم» یعنی حتی با بدترین شانس هم بشود."];
+    case "probability": {
+      const tail = "جواب کسر است: تعداد حالت‌های خوب بر تعداد همه حالت‌ها (ساده کردن لازم نیست).";
+      switch (q.variant) {
+        case "die":
+          return ["تاس معمولی است: رو‌هایش ۱ تا ۶ است و همه با یک شانس می‌آیند.", tail];
+        case "bag":
+          return ["مهره‌ها جز رنگ هیچ فرقی ندارند؛ شانس برداشتن هر مهره یکی است.", tail];
+        case "coins2":
+          return ["دو سکه فرق دارند (بزرگ و کوچک): «شیرِ بزرگ، خطِ کوچک» با «خطِ بزرگ، شیرِ کوچک» دو حالت جداست.", "شیر و خط شانس برابر دارند.", tail];
+        case "coins3":
+          return ["سه سکه فرق دارند (بزرگ، متوسط، کوچک)؛ پس جابه‌جا شدن شیر و خط بین سکه‌ها حالت تازه‌ای است.", "شیر و خط شانس برابر دارند.", tail];
+        case "coinDie":
+          return ["هر حالت یک رو برای سکه و یک عدد برای تاس است؛ همه حالت‌ها شانس برابر دارند.", tail];
+        case "dice2":
+          return ["دو تاس فرق دارند (سفید و سیاه): «سفید ۱، سیاه ۶» با «سفید ۶، سیاه ۱» دو حالت جداست.", tail];
+      }
     }
   }
 }

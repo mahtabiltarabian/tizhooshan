@@ -144,3 +144,31 @@
   max-width: 100%;
   height: auto;
 }
+
+/* What to do, and the conditions of a question, said out loud. */
+.todo {
+  margin: 0 0 8px;
+  padding: 8px 12px;
+  border-inline-start: 4px solid var(--accent);
+  background: var(--accent-soft);
+  border-radius: 8px;
+  line-height: 1.8;
+}
+
+.rules {
+  padding: 6px 12px;
+  border: 2px dashed var(--line);
+  border-radius: 10px;
+  font-size: 0.9rem;
+  line-height: 1.8;
+}
+
+.rules p {
+  margin: 0;
+  font-weight: 700;
+}
+
+.rules ul {
+  margin: 2px 0 0;
+  padding-inline-start: 18px;
+}

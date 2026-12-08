@@ -55,7 +55,7 @@ export function RectExplore({ n, rows, tried, onN, onRows, onAll }: RectProps) {
         {n % rows === 0 ? `✓ ${fa(rows)} و ${fa(n / rows)} شمارنده‌های ${fa(n)} هستند.` : `✗ ${fa(rows)} شمارنده ${fa(n)} نیست: ${fa(n % rows)} مربع اضافه می‌ماند.`}
       </p>
       <h2 className={styles.progress}>جفت‌های پیدا شده</h2>
-      <p className={styles.note}>{found.length ? <bdi dir="ltr">{found.map((d) => `${fa(d)} × ${fa(n / d)}`).join("  ·  ")}</bdi> : "هنوز هیچ"}</p>
+      <p className={styles.note}>{found.length ? <bdi dir="ltr">{found.map((d) => `${fa(d)} × ${fa(n / d)}`).join("، ")}</bdi> : "هنوز هیچ"}</p>
       {missing === 0 ? (
         <p className={`${styles.status} ${styles.good}`}>
           ✓ همه پیدا شد. شمارنده‌ها: {ds.map((d) => fa(d)).join("، ")} ({fa(ds.length)} تا).{" "}
@@ -133,7 +133,7 @@ export function DotsExplore({ nums, onNums }: { nums: number[]; onNums: (n: numb
           {fa(odd)} عدد فرد ← {odd % 2 ? "یک نقطه بی‌جفت می‌ماند: جمع فرد است." : "همه جفت شدند: جمع زوج است."} عددهای زوج در این حساب اثری ندارند.
         </p>
       )}
-      <p className={styles.note}>قاعده‌ها: زوج + زوج = زوج · فرد + فرد = زوج · زوج + فرد = فرد · هر عدد × زوج = زوج · فرد × فرد = فرد.</p>
+      <p className={styles.note}>قاعده‌ها: زوج + زوج = زوج؛ فرد + فرد = زوج؛ زوج + فرد = فرد؛ هر عدد × زوج = زوج؛ فرد × فرد = فرد.</p>
     </>
   );
 }

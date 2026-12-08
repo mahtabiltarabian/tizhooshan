@@ -1,13 +1,18 @@
 // Tool 21 in practice sessions: grading and three-step hints. The response
-// is the tapped cells (find), a number (count), one cell (differ), or the
-// six answers of a mental arithmetic card, in card order (mental).
+// is the tapped cells (find), a number (count), one cell (differ), the
+// six answers of a mental arithmetic card, in card order (mental), or for
+// the newer tasks (speed-tasks.ts): tapped rows (pairs), tapped cells
+// (letters, strings), the left group linked to each right group (match),
+// or the chosen code as a string of digits (code).
 
 import { inRow, makeSpeedQuestion, relation, speedMistake, type Glyph, type Level, type SpeedQuestion, type SpeedQuestionType } from "@/generators/speed";
 import { makeMentalQuestion, mentalMistake, type Level as MentalLevel } from "@/generators/mental";
+import { isTaskType, makeTaskQuestion, taskMistake } from "@/generators/speed-tasks";
 import type { ToolAdapter } from "@/practice/adapter";
 import { fa } from "@/tools/registry";
 import { itemText, ltr, worked } from "./mentalText";
 import { SPEED_PRACTICE } from "./practice";
+import { TASK_NUDGE, taskFirstStep, taskRule, taskSolution } from "./taskText";
 
 const make = (type: string, level: number, seed: number) => makeSpeedQuestion(type as SpeedQuestionType, level as Level, seed);
 
@@ -40,7 +45,11 @@ function mentalFirstStep(level: number, seed: number) {
   return tokens.some((t) => answers.includes(t)) ? "گام اول: از اولین حساب شروع کن و آن را به دو قسمت آسان بشکن (مثلاً ده‌تایی‌ها و یکی‌ها)." : text;
 }
 
-function rule(type: string, level: number) {
+const task = (type: string, level: number, seed: number) => (isTaskType(type) ? makeTaskQuestion(type, level as Level, seed) : null);
+
+function rule(type: string, level: number, seed: number) {
+  const t = task(type, level, seed);
+  if (t) return taskRule(t);
   if (type === "mental") return MENTAL_RULE[level as MentalLevel];
   if (level === 1) return type === "differ" ? "یک شکل از بقیه فرق دارد؛ به شکل کلی‌اش نگاه کن." : "فقط شکل‌هایی که درست مثل هدف‌اند حساب می‌شوند.";
   const trap = level === 2 ? "شکل چرخیده" : "شکل چرخیده یا آینه‌ای (برعکس)";
@@ -50,6 +59,8 @@ function rule(type: string, level: number) {
 }
 
 function firstStep(type: string, level: number, seed: number) {
+  const t = task(type, level, seed);
+  if (t) return taskFirstStep(t);
   if (type === "mental") return mentalFirstStep(level, seed);
   const q = make(type, level, seed);
   if (q.type === "differ") {
@@ -88,6 +99,11 @@ function lookAlikes(q: SpeedQuestion): string {
 }
 
 function solution(type: string, level: number, seed: number): string {
+  const t = task(type, level, seed);
+  if (t) {
+    const s = taskSolution(t);
+    return s.length <= MAX ? s : `${s.slice(0, MAX - 1)}…`;
+  }
   if (type === "mental") {
     const q = makeMentalQuestion(level as MentalLevel, seed);
     const head = `جواب: ${q.items.map((it) => fa(it.answer)).join("، ")} (به ترتیب کارت).`;
@@ -112,7 +128,11 @@ function solution(type: string, level: number, seed: number): string {
 export const SPEED_ADAPTER: ToolAdapter = {
   ...SPEED_PRACTICE,
   version: "speed@1",
-  grade: (type, level, seed, response) => (type === "mental" ? mentalMistake(makeMentalQuestion(level as MentalLevel, seed), response) : speedMistake(make(type, level, seed), response)),
-  hints: (type, level, seed) => [NUDGE[type as SpeedQuestionType | "mental"], rule(type, level), firstStep(type, level, seed)],
+  grade: (type, level, seed, response) => {
+    const t = task(type, level, seed);
+    if (t) return taskMistake(t, response);
+    return type === "mental" ? mentalMistake(makeMentalQuestion(level as MentalLevel, seed), response) : speedMistake(make(type, level, seed), response);
+  },
+  hints: (type, level, seed) => [isTaskType(type) ? TASK_NUDGE[type] : NUDGE[type as SpeedQuestionType | "mental"], rule(type, level, seed), firstStep(type, level, seed)],
   solution,
 };

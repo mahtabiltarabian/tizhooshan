@@ -79,9 +79,10 @@ export const rowFa = (q: CryptQuestion, r: number[]) => r.map((c) => cellFa(q, c
 
 export const CRYPT_RULE = "هر حرف یک رقم است؛ حرف‌های متفاوت رقم‌های متفاوت دارند؛ هیچ عدد چندرقمی با صفر شروع نمی‌شود.";
 
-function cryptPrompt(q: CryptQuestion) {
+function cryptPrompt(q: CryptQuestion, paper: boolean) {
   const ask = q.letters.length === 1 ? `حرف ${q.letters[0]} چه رقمی است؟` : `هر حرف چه رقمی است؟ (${q.letters.join("، ")})`;
-  return `در جمع زیر ${CRYPT_RULE} ${ask}`;
+  // On screen the rules are a list under the question (moreRules).
+  return paper ? `در جمع زیر ${CRYPT_RULE} ${ask}` : `در جمعِ روی صفحه، ${ask}`;
 }
 
 /** An expression with its signs (or ؟ for a gap): "۵ × ۳ − ۲". */
@@ -91,8 +92,10 @@ export function exprFa(nums: number[], ops: (number | null)[], paren: [number, n
 
 export const SIGNS_RULE = "اول داخل پرانتز، بعد ضرب و تقسیم، آخر جمع و تفریق؛ هر دسته از چپ به راست.";
 
-function signsPrompt(q: SignsQuestion) {
+function signsPrompt(q: SignsQuestion, paper: boolean) {
   const gaps = q.ops.map(() => null);
+  // On screen the expression is on the board and the order of operations is in moreRules.
+  if (!paper) return `به جای هر ؟ یکی از علامت‌های + ، − ، × ، ÷ را بگذار تا حاصل ${fa(q.target)} شود.`;
   return `به جای هر ؟ یکی از علامت‌های + ، − ، × ، ÷ را بگذار تا تساوی درست شود: ${exprFa(q.nums, gaps, q.paren)} ${ltr(`= ${fa(q.target)}`)}. ترتیب حساب: ${q.paren ? SIGNS_RULE : "ضرب و تقسیم پیش از جمع و تفریق؛ هر دسته از چپ به راست."} (علامت تکراری هم مجاز است.)`;
 }
 
@@ -126,9 +129,9 @@ export function morePrompt(q: MoreQuestion, paper = false): string {
     case "lcm":
       return lcmPrompt(q, paper);
     case "crypt":
-      return cryptPrompt(q);
+      return cryptPrompt(q, paper);
     case "signs":
-      return signsPrompt(q);
+      return signsPrompt(q, paper);
     case "pages":
       return pagesPrompt(q);
     case "units":
@@ -137,6 +140,13 @@ export function morePrompt(q: MoreQuestion, paper = false): string {
     case "parity":
       return numberPrompt(q, paper);
   }
+}
+
+/** Rules of a puzzle, as a short list under the question on screen. */
+export function moreRules(q: MoreQuestion): string[] {
+  if (q.type === "crypt") return CRYPT_RULE.replace(/\.$/, "").split("؛ ").map((r) => `${r}.`);
+  if (q.type === "signs") return [`ترتیب حساب: ${q.paren ? SIGNS_RULE : "ضرب و تقسیم پیش از جمع و تفریق؛ هر دسته از چپ به راست."}`, "یک علامت را می‌شود چند بار به کار برد."];
+  return [];
 }
 
 // ── Worked steps ─────────────────────────────────────────────────────────
