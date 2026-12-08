@@ -60,6 +60,7 @@ import {
 import { ifBoard, ifExploreBoard, IfExplorePanel, ifExploreView, ifPrompt, ifStepText, ifView, useIfExplore, useUpright } from "./IfThen";
 import { blankCount, countExploreBoard, CountExplorePanel, countNames, countStepText, countView, CountVennFigure, givenTotals, useCountExplore } from "./VennCount";
 import { BANK_Y, GridFigure, gridView, LiarsFigure, liarsView, regionAt, TokenLayer, vennBox, VennFigure, type ClueState, type Token } from "./Pictures";
+import { playMs } from "@/toolkit/speed";
 
 type Mode = "explore" | "show" | "try";
 type View = [number, number, number, number];
@@ -280,7 +281,7 @@ export function LogicTool() {
     let start = -1;
     const tick = (now: number) => {
       if (start < 0) start = now;
-      const a = Math.min(1, (now - start) / run.ms);
+      const a = Math.min(1, (now - start) / playMs(run.ms));
       setF(run.from + (1 - run.from) * a);
       if (a < 1) frame = requestAnimationFrame(tick);
       else setRun(null);

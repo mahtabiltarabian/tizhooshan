@@ -26,6 +26,7 @@ import { PATTERNS_ADAPTER } from "./adapter";
 import { PATTERNS_GUIDE } from "./guide";
 import { PATTERN_TYPE_LABEL, PatternTryPanel, tileWords } from "./PatternTryPanel";
 import { PatternScene } from "./Scene";
+import { playMs } from "@/toolkit/speed";
 
 type Mode = "explore" | "show" | "try";
 
@@ -69,7 +70,7 @@ export function PatternsTool() {
     const start = performance.now();
     const tick = (now: number) => {
       // The first frame's time can be a little before `start`: never go below 0.
-      const a = Math.max(0, Math.min(1, (now - start) / run.ms));
+      const a = Math.max(0, Math.min(1, (now - start) / playMs(run.ms)));
       setF(run.from + (1 - run.from) * a);
       if (a < 1) frame = requestAnimationFrame(tick);
       else setRun(null);

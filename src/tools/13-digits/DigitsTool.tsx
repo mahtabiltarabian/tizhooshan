@@ -38,6 +38,7 @@ import { CRYPT_RULE, moreSteps } from "./MoreText";
 import { DotsExploreBoard, RectBoard, SIEVE_PRIMES, SieveBoard } from "./NumberBoards";
 import { DotsExplore, RectExplore, SieveExplore } from "./NumberExplore";
 import { CardsG, ChartKeyG, CHART_CELL, HundredChartG, MatchG, matchView, moveFrame, RowG, SLOT_H, type Spot } from "./Pictures";
+import { playMs } from "@/toolkit/speed";
 
 type Mode = "explore" | "show" | "try";
 /**
@@ -121,7 +122,7 @@ export function DigitsTool() {
     let start: number | null = null;
     const tick = (now: number) => {
       if (start === null) start = now;
-      const a = Math.min(1, (now - start) / run.ms);
+      const a = Math.min(1, (now - start) / playMs(run.ms));
       setF(run.from + (1 - run.from) * a);
       if (a < 1) frame = requestAnimationFrame(tick);
       else setRun(null);

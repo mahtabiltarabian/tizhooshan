@@ -35,6 +35,7 @@ import { AngleFinder, ClockChecks, TimeInputs } from "./ClockExplore";
 import { clockFa, DAY, halfFa, wrapDay } from "./clockInput";
 import { ClockG, timeFa, WeekG, weekHeight } from "./Pictures";
 import css from "./Clock.module.css";
+import { playMs } from "@/toolkit/speed";
 
 type Mode = "explore" | "show" | "try";
 
@@ -91,7 +92,7 @@ export function ClockTool() {
     let frame = 0;
     const start = performance.now();
     const tick = (now: number) => {
-      const a = Math.min(1, (now - start) / run.ms);
+      const a = Math.min(1, (now - start) / playMs(run.ms));
       setF(run.from + (1 - run.from) * a);
       if (a < 1) frame = requestAnimationFrame(tick);
       else setRun(null);

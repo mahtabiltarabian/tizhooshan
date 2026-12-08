@@ -17,6 +17,7 @@ import { COUNTING_GUIDE } from "./guide";
 import { AfterG, GridG, SetupG, ShowG, SlotsG, TOKEN_FILL } from "./Pictures";
 import { COUNTING_TYPE_LABEL, countingPrompt, initial, ltr, showSteps } from "./text";
 import own from "./counting.module.css";
+import { playMs } from "@/toolkit/speed";
 
 type Mode = "explore" | "show" | "try";
 type Area = "slots" | "grid";
@@ -46,7 +47,7 @@ export function CountingTool() {
     let start = -1;
     const tick = (now: number) => {
       if (start < 0) start = now;
-      const a = Math.min(1, (now - start) / run.ms);
+      const a = Math.min(1, (now - start) / playMs(run.ms));
       setF(run.from + (1 - run.from) * a);
       if (a < 1) frame = requestAnimationFrame(tick);
       else setRun(null);

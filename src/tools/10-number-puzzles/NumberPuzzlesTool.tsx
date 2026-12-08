@@ -34,6 +34,7 @@ import { NUMBER_PUZZLES_ADAPTER } from "./adapter";
 import { PUZZLES_GUIDE } from "./guide";
 import { figureView, PuzzleFigure } from "./Pictures";
 import { firstHint, linesRight, PUZZLE_TYPE_LABEL, PuzzleTryPanel, setFa, stepText } from "./PuzzleTryPanel";
+import { playMs } from "@/toolkit/speed";
 
 type Mode = "explore" | "show" | "try";
 type Area = "square" | "triangle" | "ring" | "pyramid";
@@ -125,7 +126,7 @@ export function NumberPuzzlesTool() {
     let frame = 0;
     const start = performance.now();
     const tick = (now: number) => {
-      const a = Math.min(1, (now - start) / run.ms);
+      const a = Math.min(1, (now - start) / playMs(run.ms));
       setF(run.from + (1 - run.from) * a);
       if (a < 1) frame = requestAnimationFrame(tick);
       else setRun(null);

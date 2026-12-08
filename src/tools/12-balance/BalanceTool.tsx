@@ -33,6 +33,7 @@ import {
   type Item,
   type ItemView,
 } from "./Pictures";
+import { playMs } from "@/toolkit/speed";
 
 type Mode = "explore" | "show" | "try";
 type Side = "left" | "right";
@@ -120,7 +121,7 @@ export function BalanceTool() {
     let start = -1;
     const tick = (now: number) => {
       if (start < 0) start = now;
-      const a = Math.min(1, (now - start) / run.ms);
+      const a = Math.min(1, (now - start) / playMs(run.ms));
       setF(run.from + (1 - run.from) * a);
       if (a < 1) frame = requestAnimationFrame(tick);
       else setRun(null);

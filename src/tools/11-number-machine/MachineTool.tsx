@@ -32,6 +32,7 @@ import { MACHINE_GUIDE } from "./guide";
 import { builtOutputs, MachineTryPanel, operatorLines, TRY_TYPE_LABEL, type Answer, type TryType } from "./MachineTryPanel";
 import { ExamplesG, LinesG, MachineG, OpMachineG } from "./Pictures";
 import { compareAt, SortExploreG, SortExplorePanel, SortQuestionG, SortRowG, SortShowPanel, sortSteps, SortTryPanel, useSortExplore } from "./Sorting";
+import { playMs } from "@/toolkit/speed";
 
 type Mode = "explore" | "show" | "try";
 type Area = "machine" | "operator" | "sort";
@@ -88,7 +89,7 @@ export function MachineTool() {
     let start = -1;
     const tick = (now: number) => {
       if (start < 0) start = now;
-      const a = Math.min(1, (now - start) / run.ms);
+      const a = Math.min(1, (now - start) / playMs(run.ms));
       setF(run.from + (1 - run.from) * a);
       if (a < 1) frame = requestAnimationFrame(tick);
       else setRun(null);

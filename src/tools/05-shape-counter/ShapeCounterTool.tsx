@@ -38,6 +38,7 @@ import { TIPS, TipBox } from "./Tips";
 import { HiddenLab } from "./HiddenLab";
 import { StrokeLab } from "./StrokeLab";
 import { TopicPicker, TypeLevelPicker, type Topic } from "./labKit";
+import { playMs } from "@/toolkit/speed";
 
 type Mode = "explore" | "show" | "try";
 type Range = { label: string; min: number; max: number; names?: string[] };
@@ -105,7 +106,7 @@ export function ShapeCounterTool() {
     let frame = 0;
     const start = performance.now();
     const tick = (now: number) => {
-      const a = runProgress(now, start, run.ms);
+      const a = runProgress(now, start, playMs(run.ms));
       setF(run.from + (1 - run.from) * a);
       if (a < 1) frame = requestAnimationFrame(tick);
       else setRun(null);

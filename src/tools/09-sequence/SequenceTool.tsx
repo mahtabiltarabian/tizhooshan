@@ -23,6 +23,7 @@ import { NthTryPanel } from "./NthTryPanel";
 import { BLANK_LABEL, SEQ_TYPE_LABEL, SequenceTryPanel, type SeqTryType } from "./SequenceTryPanel";
 import { ltr, labelsFor, numFa, rowsFor, rowsName, signedFa, stepFa, termFa, trainView, TrainG } from "./Train";
 import { KIND_INFO, solveSteps } from "./kinds";
+import { playMs } from "@/toolkit/speed";
 
 type Mode = "explore" | "show" | "try";
 /** Explore and show me: number rules on the train, a repeating pattern, or the nth term. */
@@ -115,7 +116,7 @@ export function SequenceTool() {
     let start = -1;
     const tick = (now: number) => {
       if (start < 0) start = now;
-      const a = Math.min(1, (now - start) / run.ms);
+      const a = Math.min(1, (now - start) / playMs(run.ms));
       setF(run.from + (1 - run.from) * a);
       if (a < 1) frame = requestAnimationFrame(tick);
       else setRun(null);

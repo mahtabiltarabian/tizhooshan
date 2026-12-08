@@ -29,6 +29,7 @@ import { poseTris, PuzzleBoard, snapPose, type BoardPiece, type BoardTarget } fr
 import { MOVE_TEXT, PUZZLE_TYPE_LABEL, PuzzleTryPanel } from "./PuzzleTryPanel";
 import { BIG_SET, loadMyShadows, randomShadow, setShadows, shadowFromPoses, storeMyShadows, type SavedShadow, type SetName, type Shadow } from "./shadows";
 import { PUZZLE_TIPS, TipBox } from "./Tips";
+import { playMs } from "@/toolkit/speed";
 
 type Mode = "explore" | "show" | "try";
 type Area = "puzzle" | "sheets";
@@ -93,7 +94,7 @@ export function PuzzleTool() {
     const start = performance.now();
     const tick = (now: number) => {
       // The first frame can carry a time from just before the start: never below 0.
-      const a = run.ms > 0 ? Math.min(1, Math.max(0, (now - start) / run.ms)) : 1;
+      const a = run.ms > 0 ? Math.min(1, Math.max(0, (now - start) / playMs(run.ms))) : 1;
       setF(run.from + (1 - run.from) * a);
       if (a < 1) frame = requestAnimationFrame(tick);
       else setRun(null);

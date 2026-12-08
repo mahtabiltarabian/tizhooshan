@@ -162,3 +162,8 @@
     width: 36px;
   }
 }
+
+/* Play speed: ×۰٫۵ … ×۲, one tap moves to the next. */
+.bar > button span.speed {
+  font-size: 0.95rem;
+}

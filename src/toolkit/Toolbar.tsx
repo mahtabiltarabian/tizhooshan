@@ -1,6 +1,7 @@
 "use client";
 
 import { PEN_COLORS, PEN_SWATCHES, type DrawTool } from "./AnnotationLayer";
+import { SPEEDS, setPlaySpeed, usePlaySpeed } from "./speed";
 import styles from "./Toolbar.module.css";
 
 interface ToolbarProps {
@@ -19,6 +20,8 @@ interface ToolbarProps {
 /** Shared toolbar for every stage: drawing, view and saving. */
 export function Toolbar(p: ToolbarProps) {
   const toggle = (t: DrawTool) => p.onTool(p.tool === t ? "none" : t);
+  const speed = usePlaySpeed();
+  const speedText = String(speed).replace(".", "٫").replace(/\d/g, (d) => "۰۱۲۳۴۵۶۷۸۹"[Number(d)]);
   return (
     <div className={styles.bar} role="toolbar" aria-label="ابزارهای صفحه">
       <button aria-pressed={p.tool === "pen"} onClick={() => toggle("pen")} title="قلم">
@@ -76,6 +79,14 @@ export function Toolbar(p: ToolbarProps) {
       <button onClick={p.onReset} title="نمای اول">
         <span aria-hidden>⌂</span>
         <small>نمای اول</small>
+      </button>
+      <button
+        onClick={() => setPlaySpeed(SPEEDS[(SPEEDS.indexOf(speed) + 1) % SPEEDS.length])}
+        title={`سرعت پخش «نشانم بده»: ${speedText} برابر (بزن تا عوض شود)`}
+        aria-label={`سرعت پخش: ${speedText} برابر`}
+      >
+        <span aria-hidden className={styles.speed}>×{speedText}</span>
+        <small>سرعت</small>
       </button>
       <hr />
       <button onClick={p.onSave} title="ذخیره تصویر صفحه">

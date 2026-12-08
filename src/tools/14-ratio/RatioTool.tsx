@@ -18,6 +18,7 @@ import { ModelG, Patterns, RowsG, SetupG, ShapeG, Tx, type BlockRow, type Kind }
 import { RatioTryPanel } from "./RatioTryPanel";
 import { PEOPLE, RATIO_TYPE_LABEL, ratioPrompt, ratioSteps } from "./text";
 import own from "./ratio.module.css";
+import { playMs } from "@/toolkit/speed";
 
 type Mode = "explore" | "show" | "try";
 type Area = "bar" | "blocks";
@@ -44,7 +45,7 @@ export function RatioTool() {
     let start = -1;
     const tick = (now: number) => {
       if (start < 0) start = now;
-      const a = Math.min(1, (now - start) / run.ms);
+      const a = Math.min(1, (now - start) / playMs(run.ms));
       setF(run.from + (1 - run.from) * a);
       if (a < 1) frame = requestAnimationFrame(tick);
       else setRun(null);

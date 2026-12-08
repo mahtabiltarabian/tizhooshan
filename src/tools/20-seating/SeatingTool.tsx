@@ -35,6 +35,7 @@ import { Backdrop, familyGeometry, geometryOf, LegendShapes, PlaceFigure, TreeLi
 import own from "./Seating.module.css";
 import { CondCards, SeatingTryPanel, type Card, type TryEntry } from "./SeatingTryPanel";
 import { condText, factorialText, factText, familyAskText, familyHow, SEATING_TYPE_LABEL, setting } from "./text";
+import { playMs } from "@/toolkit/speed";
 
 type Mode = "explore" | "show" | "try";
 
@@ -114,7 +115,7 @@ export function SeatingTool() {
     let start: number | null = null;
     const tick = (now: number) => {
       start ??= now;
-      const a = Math.min(1, (now - start) / run.ms);
+      const a = Math.min(1, (now - start) / playMs(run.ms));
       setF(run.from + (1 - run.from) * a);
       if (a < 1) frame = requestAnimationFrame(tick);
       else setRun(null);

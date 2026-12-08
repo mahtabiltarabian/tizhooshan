@@ -38,6 +38,7 @@ import { MOTION_TYPE_LABEL, MotionTryPanel, turnFa } from "./MotionTryPanel";
 import { CompassG, GraphG, GridG, linkEffect, linkWord, MachineG, MiniCompass, numFa, partialPath, ROT_ICON, ROT_WORD, TrackG, WHEEL_NAMES, type TrackMover } from "./Pictures";
 import { dijkstraLabels, MapG, questionPlayback, questionTags, routeFa, routeFacts, sumFa } from "./RoadMap";
 import { countsAfter, questionSpacing, spacingEvents, SpacingG, THING_WORD, type SpacingScene } from "./Spacing";
+import { playMs } from "@/toolkit/speed";
 
 type Mode = "explore" | "show" | "try";
 type Area = "gears" | "belts" | "track" | "walk" | "spacing" | "map";
@@ -91,7 +92,7 @@ function useTween(initial: number) {
     let start = -1;
     const tick = (now: number) => {
       if (start < 0) start = now;
-      const a = Math.min(1, (now - start) / run.ms);
+      const a = Math.min(1, (now - start) / playMs(run.ms));
       setValue(run.from + (run.to - run.from) * a);
       if (a < 1) frame = requestAnimationFrame(tick);
       else setRun(null);

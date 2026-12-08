@@ -56,6 +56,7 @@ import { measureFrames, type MeasureQuestion } from "./MeasureText";
 import { PAR_RELS, ParallelExploreG, ParallelFigureG, parallelView, parExText, parExView, PHI_RANGE, type ParEx, type ParRel } from "./ParallelPictures";
 import { FACT_NAME, parallelFrames } from "./ParallelText";
 import { AngleFigureG, AngleMark, BandG, boardView, CellsG, CornerAnglesG, EdgeLabelsG, EXAMPLE, MINE, OverlayG, PegsG, SHAPE, type View } from "./Pictures";
+import { playMs } from "@/toolkit/speed";
 
 type Mode = "explore" | "show" | "try";
 type ShowSource = "sample" | "mine";
@@ -128,7 +129,7 @@ export function GeometryTool() {
     let start = -1;
     const tick = (now: number) => {
       if (start < 0) start = now;
-      const a = Math.min(1, (now - start) / run.ms);
+      const a = Math.min(1, (now - start) / playMs(run.ms));
       setF(run.from + (1 - run.from) * a);
       if (a < 1) frame = requestAnimationFrame(tick);
       else setRun(null);
