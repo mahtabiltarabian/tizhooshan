@@ -266,6 +266,7 @@
 }
 
 .steps {
+  list-style: persian;
   margin: 8px 0;
   padding-inline-start: 22px;
   line-height: 2;
