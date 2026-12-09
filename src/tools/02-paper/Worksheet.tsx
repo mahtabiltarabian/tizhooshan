@@ -82,6 +82,20 @@ function figures(q: PaperQuestion) {
           </Choices>
         </>
       );
+    case "transparent":
+      return (
+        <>
+          <FigureRow>
+            <PaperSvg S={q.S} size={110} inks={q.marks} clear />
+            {steps}
+          </FigureRow>
+          <Choices>
+            {q.options.map((inks, i) => (
+              <PaperSvg key={i} S={q.S} size={84} shape={final} outline inks={inks} clear />
+            ))}
+          </Choices>
+        </>
+      );
     case "order":
       return (
         <FigureRow>

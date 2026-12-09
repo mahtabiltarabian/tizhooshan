@@ -5,24 +5,31 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
   addCutPoint,
   cornerCut,
-  creaseSpots,
   creases,
   cutAway,
+  fullFolds,
+  holeDisc,
+  isFullFold,
   makePaperQuestion,
   onBoundary,
+  paperShape,
+  partialFolds,
   pointInPoly,
-  punchableCells,
   reflect,
   shapes,
+  snapPunch,
   snapToShape,
-  symmetryLines,
   unfoldPoints,
   unfoldPolys,
+  visibleHoles,
+  within,
   type CutStep,
   type Fold,
   type FreeCut,
   type Level,
+  type PaperKind,
   type PaperQuestionType,
+  type Poly,
   type Pt,
 } from "@/generators/paper-folding";
 import { newSeed } from "@/generators/random";
@@ -35,19 +42,34 @@ import styles from "@/toolkit/ToolLayout.module.css";
 import { PAPER_ADAPTER } from "./adapter";
 import { PAPER_GUIDE } from "./guide";
 import { PaperScene } from "./PaperScene";
-import { PaperSvg } from "./Pictures";
+import { PaperSvg, type PaperPad } from "./Pictures";
+import pictureStyles from "./Pictures.module.css";
 import { PAPER_TYPE_LABEL, PaperTryPanel, startsFolded, type PaperDisplay } from "./PaperTryPanel";
 
 type Mode = "explore" | "show" | "try";
 type Tool = "punch" | "corner" | "free";
+type FoldMode = "full" | "partial";
+
+const KIND_NAME: Record<PaperKind, string> = { square: "مربع", rect: "مستطیل", triangle: "مثلث", circle: "دایره" };
 
 const CAMERA: [number, number, number] = [0, 6.2, 5.4];
 const TARGET: [number, number, number] = [0, 0, 0];
 const MAX_FOLDS = 3;
 
-/** Which side goes over which, in words. */
-function foldName(f: Fold): string {
+/** Which side goes over which, in words; a partial fold names the strip or corner turned over. */
+function foldName(f: Fold, partial = false): string {
   const up = f.moving === 1;
+  if (partial)
+    switch (f.line.kind) {
+      case "v":
+        return up ? "لبه راست را تا کن" : "لبه چپ را تا کن";
+      case "h":
+        return up ? "لبه بالا را تا کن" : "لبه پایین را تا کن";
+      case "d":
+        return up ? "گوشه بالا‌چپ را تا کن" : "گوشه پایین‌راست را تا کن";
+      case "a":
+        return up ? "گوشه بالا‌راست را تا کن" : "گوشه پایین‌چپ را تا کن";
+    }
   switch (f.line.kind) {
     case "v":
       return up ? "راست روی چپ" : "چپ روی راست";
@@ -74,8 +96,35 @@ const CUT_REFUSED: Record<Extract<CutStep, { kind: "bad" }>["why"], string> = {
 /** Sample for "show me" when nothing was punched in explore. */
 const SAMPLE = (() => {
   const q = makePaperQuestion("holes", 2, 2207);
-  return { S: q.S, folds: q.folds, punches: q.type === "holes" ? q.punches : [], cutVerts: [] as number[], freeCuts: [] as FreeCut[] };
+  return { S: q.S, start: paperShape("square", q.S), folds: q.folds, punches: q.type === "holes" ? q.punches : [], cutVerts: [] as number[], freeCuts: [] as FreeCut[] };
 })();
+
+/** Corners of a shape worth cutting: sharper than 170° (a round sheet's many tiny corners are left out). */
+const realCorners = (poly: Poly) =>
+  poly
+    .map((v, i) => {
+      const a = poly[(i + poly.length - 1) % poly.length];
+      const b = poly[(i + 1) % poly.length];
+      const cos = ((a[0] - v[0]) * (b[0] - v[0]) + (a[1] - v[1]) * (b[1] - v[1])) / (Math.hypot(a[0] - v[0], a[1] - v[1]) * Math.hypot(b[0] - v[0], b[1] - v[1]));
+      return cos > -0.985 ? i : -1;
+    })
+    .filter((i) => i >= 0);
+
+/** Short sentences for 10–12 year olds: a rule and a quick trick. */
+function Learn({ title, items }: { title: string; items: string[] }) {
+  return (
+    <div className={pictureStyles.learn}>
+      <h3>{title}</h3>
+      <ul>
+        {items.map((t) => (
+          <li key={t}>{t}</li>
+        ))}
+      </ul>
+    </div>
+  );
+}
+
+const reducedMotion = () => typeof window !== "undefined" && !!window.matchMedia?.("(prefers-reduced-motion: reduce)").matches;
 
 export function PaperTool() {
   const [mode, setMode] = useState<Mode>("explore");
@@ -110,6 +159,9 @@ export function PaperTool() {
 
   // Explore
   const [S, setS] = useState<4 | 8>(4);
+  const [kind, setKind] = useState<PaperKind>("square");
+  const [foldMode, setFoldMode] = useState<FoldMode>("full");
+  const [aim, setAim] = useState<Pt | null>(null);
   const [folds, setFolds] = useState<Fold[]>([]);
   const [punches, setPunches] = useState<Pt[]>([]);
   const [cutVerts, setCutVerts] = useState<number[]>([]);
@@ -122,6 +174,12 @@ export function PaperTool() {
   const [cutNote, setCutNote] = useState("");
 
   const animate = useCallback((from: number, to: number, k: number) => {
+    // Reduced motion: no folding film, go straight to the end.
+    if (reducedMotion()) {
+      setRun(null);
+      setF(to);
+      return;
+    }
     setF(from);
     setRun({ from, to, ms: 250 + 1300 * Math.abs(to - from) * Math.max(1, k) });
   }, []);
@@ -188,12 +246,14 @@ export function PaperTool() {
   }, []);
 
   // Explore: the paper as folded so far.
-  const before = shapes(S, folds);
+  const start = useMemo(() => paperShape(kind, S), [kind, S]);
+  const before = shapes(S, folds, start);
   const final = before[before.length - 1];
   const leg = S === 8 ? 1.5 : 1;
   const cuts = [...cutVerts.map((v) => cornerCut(final, v, leg)), ...freeCuts.map(cutAway)];
   const marked = punches.length > 0 || cutVerts.length > 0 || freeCuts.length > 0 || draft.length > 0;
-  const options = folds.length < MAX_FOLDS && !marked ? symmetryLines(final) : [];
+  const canFold = folds.length < MAX_FOLDS && !marked;
+  const options = canFold ? (foldMode === "full" ? fullFolds(final) : partialFolds(final)) : [];
 
   const addFold = (fold: Fold) => {
     const next = [...folds, fold];
@@ -225,19 +285,33 @@ export function PaperTool() {
     setFreeCuts([]);
     setDraft([]);
     setDrag(null);
+    setAim(null);
     setCutNote("");
     setReveal(false);
     setRun(null);
     setF(0);
   };
-  const tapCell = (i: number, j: number) => {
-    const p: Pt = [i + 0.5, j + 0.5];
-    if (punches.some((q) => q[0] === p[0] && q[1] === p[1])) return setPunches(punches.filter((q) => q[0] !== p[0] || q[1] !== p[1]));
-    if (punchableCells(S, folds).some((q) => q[0] === p[0] && q[1] === p[1])) setPunches([...punches, p]);
-  };
-  const tapSpot = (p: Pt) =>
-    setPunches(punches.some((q) => q[0] === p[0] && q[1] === p[1]) ? punches.filter((q) => q[0] !== p[0] || q[1] !== p[1]) : [...punches, p]);
   const tapVertex = (v: number) => setCutVerts(cutVerts.includes(v) ? cutVerts.filter((x) => x !== v) : [...cutVerts, v]);
+
+  // Punch: press anywhere on the folded paper; a ring shows where the hole lands (the nearest half-grid
+  // point or corner, so the middle, a corner, an open edge or a folded edge); let go to punch. Again to take it back.
+  const aimAt = (p: Pt): Pt | null => {
+    const q = snapPunch(p, final, S);
+    return Math.hypot(q[0] - p[0], q[1] - p[1]) < 0.8 ? q : null;
+  };
+  const punchPad: PaperPad = {
+    down: (p) => setAim(aimAt(p)),
+    move: (p) => setAim(aimAt(p)),
+    up: (p) => {
+      const q = aimAt(p);
+      setAim(null);
+      if (!q) return;
+      setReveal(false);
+      setPunches(punches.some((o) => samePt(o, q)) ? punches.filter((o) => !samePt(o, q)) : [...punches, q]);
+    },
+    cancel: () => setAim(null),
+  };
+  const aimWhere = aim && (onBoundary(aim, final) ? (folds.length ? "روی لبه کاغذ: اگر لبه تاشده باشد، باز که کنی یک سوراخ کامل می‌شود؛ اگر لبه باز باشد، یک نیم‌دایره از لبه کنده می‌شود." : "روی لبه کاغذ: یک نیم‌دایره از لبه کنده می‌شود.") : "داخل کاغذ: سوراخ از همه لایه‌های این‌جا رد می‌شود.");
 
   // Free cut: press and drag a straight segment (or tap corner after corner);
   // every corner snaps to the half-grid on the folded paper.
@@ -278,27 +352,34 @@ export function PaperTool() {
     },
     cancel: () => setDrag(null),
   };
-  // The 3D paper: kept the same while a cut is being drawn, so the panels are not rebuilt on every pointer move.
-  const sceneHoles = useMemo(() => unfoldPoints(punches, folds), [punches, folds]);
-  const sceneRemoved = useMemo(() => {
-    const shape = shapes(S, folds).at(-1)!;
-    return unfoldPolys([...cutVerts.map((v) => cornerCut(shape, v, S === 8 ? 1.5 : 1)), ...freeCuts.map(cutAway)], folds);
-  }, [S, folds, cutVerts, freeCuts]);
+  // The opened paper: holes as exact shapes (a partial fold trims them), cut-away pieces, and the holes that are left.
+  const openHoleShapes = useMemo(() => unfoldPolys(punches.map((p) => holeDisc(p)), folds, start), [punches, folds, start]);
+  const openCuts = useMemo(() => {
+    const shape = shapes(S, folds, start).at(-1)!;
+    return unfoldPolys([...cutVerts.map((v) => cornerCut(shape, v, S === 8 ? 1.5 : 1)), ...freeCuts.map(cutAway)], folds, start);
+  }, [S, folds, start, cutVerts, freeCuts]);
+  const sceneRemoved = useMemo(() => [...openCuts, ...openHoleShapes], [openCuts, openHoleShapes]);
+  const openHoles = visibleHoles(unfoldPoints(punches, folds, start), openCuts, start);
+  const allFull = folds.every((fo, i) => isFullFold(before[i], fo));
   const lastCut = freeCuts.at(-1);
   const swapLast = () => lastCut && setFreeCuts([...freeCuts.slice(0, -1), { ...lastCut, pick: 1 - lastCut.pick }]);
-  // Where a cut can bend: the half-grid points on the folded paper.
+  // Where a cut can bend: the half-grid points on the folded paper, and its corners.
   const bendDots: Pt[] = [];
-  if (tool === "free") for (let v = 0; v <= 2 * S; v++) for (let u = 0; u <= 2 * S; u++) if (pointInPoly([u / 2, v / 2], final)) bendDots.push([u / 2, v / 2]);
+  if (tool === "free") {
+    for (let v = 0; v <= 2 * S; v++) for (let u = 0; u <= 2 * S; u++) if (pointInPoly([u / 2, v / 2], final)) bendDots.push([u / 2, v / 2]);
+    for (const q of final) if (!bendDots.some((d) => samePt(d, q))) bendDots.push(q);
+  }
   const pickTool = (t: Tool) => {
     setTool(t);
     setDraft([]);
     setDrag(null);
+    setAim(null);
     setCutNote("");
   };
 
   // Show me: the explore paper if it has a hole or a cut, otherwise the sample.
-  const ex = punches.length || cutVerts.length || freeCuts.length ? { S, folds, punches, cutVerts, freeCuts } : SAMPLE;
-  const exBefore = shapes(ex.S, ex.folds);
+  const ex = punches.length || cutVerts.length || freeCuts.length ? { S, start, folds, punches, cutVerts, freeCuts } : SAMPLE;
+  const exBefore = shapes(ex.S, ex.folds, ex.start);
   const exFinal = exBefore[exBefore.length - 1];
   const exCuts = [...ex.cutVerts.map((v) => cornerCut(exFinal, v, ex.S === 8 ? 1.5 : 1)), ...ex.freeCuts.map(cutAway)];
   const K = ex.folds.length;
@@ -308,13 +389,29 @@ export function PaperTool() {
     setStep(target);
     if (K) animate(fRef.current, (K - target) / K, 1);
   };
-  const open = ex.folds.slice(K - s); // the folds undone so far
-  const shownHoles = unfoldPoints(ex.punches, open);
-  const lastHoles = s ? unfoldPoints(ex.punches, ex.folds.slice(K - s + 1)) : [];
-  const links: [Pt, Pt][] = s ? lastHoles.map((p) => [p, reflect(p, ex.folds[K - s].line)]) : [];
+  /** The paper with the last `n` folds opened: hole centres left after the cuts, hole shapes, cut-away pieces. */
+  const opened = (n: number) => {
+    const o = ex.folds.slice(K - n);
+    const at = exBefore[K - n];
+    const removedHere = unfoldPolys(exCuts, o, at);
+    return { holes: visibleHoles(unfoldPoints(ex.punches, o, at), removedHere, at), shapes: unfoldPolys(ex.punches.map((p) => holeDisc(p)), o, at), removed: removedHere };
+  };
+  const now = opened(s);
+  const lastHoles = s ? opened(s - 1).holes : [];
+  // Each hole and its mirror image across the fold just opened (only where the flap was).
+  const links: [Pt, Pt][] = s
+    ? lastHoles.map((p): [Pt, Pt] => [p, reflect(p, ex.folds[K - s].line)]).filter(([p, q]) => !samePt(p, q) && within(q, exBefore[K - s]))
+    : [];
   // Holes on the fold just opened: they stay one hole each.
   const onFold = s ? lastHoles.filter((p) => samePt(p, reflect(p, ex.folds[K - s].line))).length : 0;
-  const counts = Array.from({ length: s + 1 }, (_, i) => unfoldPoints(ex.punches, ex.folds.slice(K - i)).length);
+  const counts = Array.from({ length: s + 1 }, (_, i) => opened(i).holes.length);
+  const exAllFull = ex.folds.every((fo, i) => isFullFold(exBefore[i], fo));
+  const exScene = useMemo(() => {
+    const removedAll = unfoldPolys(exCuts, ex.folds, ex.start);
+    return [...removedAll, ...unfoldPolys(ex.punches.map((p) => holeDisc(p)), ex.folds, ex.start)];
+    // exCuts is rebuilt every render from the same inputs.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [ex.S, ex.start, ex.folds, ex.punches, ex.cutVerts, ex.freeCuts]);
 
   const switchMode = (m: Mode) => {
     setMode(m);
@@ -359,9 +456,10 @@ export function PaperTool() {
 
   // What the 3D stage shows.
   let scene: React.ReactNode = null;
-  if (mode === "explore") scene = <PaperScene S={S} folds={folds} f={f} holes={sceneHoles} removed={sceneRemoved} />;
-  else if (mode === "show") scene = <PaperScene S={ex.S} folds={ex.folds} f={f} holes={unfoldPoints(ex.punches, ex.folds)} removed={unfoldPolys(exCuts, ex.folds)} />;
-  else if (display) scene = <PaperScene S={display.S} folds={display.folds} f={f} holes={display.holes} removed={display.removed} cutLines={display.cutLines} />;
+  if (mode === "explore") scene = <PaperScene S={S} start={start} folds={folds} f={f} removed={sceneRemoved} />;
+  else if (mode === "show") scene = <PaperScene S={ex.S} start={ex.start} folds={ex.folds} f={f} removed={exScene} />;
+  else if (display)
+    scene = <PaperScene S={display.S} folds={display.folds} f={f} holes={display.holes} removed={display.removed} cutLines={display.cutLines} inks={display.inks} clear={display.clear} />;
 
   return (
     <main className={styles.layout}>
@@ -447,27 +545,60 @@ export function PaperTool() {
                 ))}
               </div>
             </div>
+            <div className={styles.chipsRow} role="radiogroup" aria-label="شکل کاغذ">
+              {(Object.keys(KIND_NAME) as PaperKind[]).map((k) => (
+                <button
+                  key={k}
+                  role="radio"
+                  aria-checked={kind === k}
+                  onClick={() => {
+                    setKind(k);
+                    reset();
+                  }}
+                >
+                  {KIND_NAME[k]}
+                </button>
+              ))}
+            </div>
 
-            <h2 className={styles.progress}>
-              ۱. تا کن {folds.length > 0 && `(${fa(folds.length)} تا)`}
-            </h2>
+            <div className={styles.titleRow}>
+              <h2 className={styles.progress}>
+                ۱. تا کن {folds.length > 0 && `(${fa(folds.length)} تا)`}
+              </h2>
+              <div className={styles.chipsRow} role="radiogroup" aria-label="نوع تا">
+                <button role="radio" aria-checked={foldMode === "full"} onClick={() => setFoldMode("full")}>
+                  تای کامل
+                </button>
+                <button role="radio" aria-checked={foldMode === "partial"} onClick={() => setFoldMode("partial")}>
+                  تای ناقص
+                </button>
+              </div>
+            </div>
+            {canFold && (
+              <p className={styles.note}>
+                {foldMode === "full"
+                  ? "تای کامل: دو نیمه کاغذ درست روی هم می‌افتند. هر جای کاغذ تاشده دو برابر لایه دارد."
+                  : "تای ناقص: فقط یک لبه یا یک گوشه را برمی‌گردانیم. فقط همان‌جا که لبه رویش آمده، دو لایه است."}
+              </p>
+            )}
             {options.length > 0 ? (
               <div className={styles.foldGrid}>
-                {options.flatMap((line) =>
-                  ([1, -1] as const).map((moving) => {
-                    const fold = { line, moving };
-                    return (
-                      <button key={`${line.kind}${line.c}${moving}`} onClick={() => addFold(fold)} aria-label={foldName(fold)}>
-                        <PaperSvg S={S} size={64} shape={final} fold={fold} outline={folds.length > 0} grid={false} />
-                        <span>{foldName(fold)}</span>
-                      </button>
-                    );
-                  }),
-                )}
+                {options.map((fold) => (
+                  <button key={`${fold.line.kind}${fold.line.c}${fold.moving}`} onClick={() => addFold(fold)} aria-label={foldName(fold, foldMode === "partial")}>
+                    <PaperSvg S={S} size={64} sheet={start} shape={final} fold={fold} outline={folds.length > 0} grid={false} />
+                    <span>{foldName(fold, foldMode === "partial")}</span>
+                  </button>
+                ))}
               </div>
             ) : (
               <p className={styles.note}>
-                {folds.length >= MAX_FOLDS ? `حداکثر ${fa(MAX_FOLDS)} تا.` : marked ? "بعد از سوراخ کردن دیگر تا نمی‌کنیم؛ برای تای بیشتر، «برگرد» را بزن." : "این شکل دیگر خط تقارنی روی شبکه ندارد."}
+                {folds.length >= MAX_FOLDS
+                  ? `حداکثر ${fa(MAX_FOLDS)} تا.`
+                  : marked
+                    ? "بعد از سوراخ کردن دیگر تا نمی‌کنیم؛ برای تای بیشتر، «برگرد» را بزن."
+                    : foldMode === "full"
+                      ? "این شکل دیگر خط تقارنی روی شبکه ندارد. «تای ناقص» را امتحان کن."
+                      : "این شکل لبه یا گوشه‌ای ندارد که روی شبکه تا شود. «تای کامل» را امتحان کن."}
               </p>
             )}
 
@@ -487,30 +618,33 @@ export function PaperTool() {
             </div>
             <p className={styles.note}>
               {tool === "punch"
-                ? folds.length
-                  ? "روی یک خانه کاغذ تاشده بزن تا سوراخ شود. روی لبه تا هم می‌شود سوراخ زد: دایره‌های خط‌چین."
-                  : "روی یک خانه کاغذ بزن تا سوراخ شود."
+                ? "هر جای کاغذ تاشده را بزن: وسط، گوشه، لبه باز یا لبه تاشده. حلقه آبی نشان می‌دهد سوراخ کجا می‌افتد. دوباره بزنی، سوراخ پاک می‌شود."
                 : tool === "corner"
                   ? "روی یک گوشه کاغذ تاشده بزن تا بریده شود."
                   : "روی کاغذ تاشده خط برش بکش: انگشت را بگذار و بکش؛ رها کن و از همان‌جا ادامه بده (یا نقطه به نقطه بزن). از لبه شروع کن و به لبه برس، یا از وسط شروع کن و به همان نقطه برگرد."}
             </p>
             <PaperSvg
               S={S}
-              size={tool === "free" ? 260 : 220}
+              size={tool === "corner" ? 220 : 260}
+              sheet={start}
               shape={final}
-              outline={folds.length > 0}
+              outline={folds.length > 0 || kind !== "square"}
               holes={punches}
               removed={cuts}
-              onCell={tool === "punch" ? tapCell : undefined}
-              spots={creaseSpots(S, folds)}
-              onSpot={tool === "punch" ? tapSpot : undefined}
               onVertex={tool === "corner" ? tapVertex : undefined}
-              pad={tool === "free" ? cutPad : undefined}
+              vertices={tool === "corner" ? realCorners(final) : undefined}
+              pad={tool === "free" ? cutPad : tool === "punch" ? punchPad : undefined}
+              aim={tool === "punch" ? aim : null}
               dots={tool === "free" ? bendDots : undefined}
               draft={tool === "free" ? draft : undefined}
               preview={tool === "free" && drag && !samePt(drag[0], drag[1]) ? drag : null}
-              label={tool === "free" ? "کاغذ تاشده: خط برش را بکش" : "کاغذ تاشده"}
+              label={tool === "free" ? "کاغذ تاشده: خط برش را بکش" : tool === "punch" ? "کاغذ تاشده: هر جا را بزن تا سوراخ شود" : "کاغذ تاشده"}
             />
+            {tool === "punch" && aimWhere && (
+              <p className={styles.note} role="status" aria-live="polite">
+                {aimWhere}
+              </p>
+            )}
             {tool === "free" && cutNote && (
               <p className={styles.note} role="status" aria-live="polite">
                 {cutNote}
@@ -531,7 +665,7 @@ export function PaperTool() {
             </div>
 
             <div className={styles.titleRow}>
-              <h2 className={styles.progress}>۳. باز کن: {reveal ? `${fa(unfoldPoints(punches, folds).length)} سوراخ` : "حدس بزن!"}</h2>
+              <h2 className={styles.progress}>۳. باز کن: {reveal ? `${fa(openHoles.length)} سوراخ` : "حدس بزن!"}</h2>
               <button
                 className={styles.toggle}
                 aria-pressed={reveal}
@@ -545,17 +679,37 @@ export function PaperTool() {
               </button>
             </div>
             {reveal ? (
-              <PaperSvg S={S} size={220} holes={unfoldPoints(punches, folds)} removed={unfoldPolys(cuts, folds)} creases={creases(S, folds)} label="کاغذ باز" />
+              <>
+                <PaperSvg S={S} size={220} sheet={start} holeShapes={openHoleShapes} removed={openCuts} creases={creases(S, folds, 0, start)} label="کاغذ باز" />
+                <p className={styles.note}>
+                  {punches.length
+                    ? allFull
+                      ? `${fa(punches.length)} سوراخ زدی و کاغذ ${fa(2 ** folds.length)} لایه بود. سوراخ‌های روی خط تا یکی می‌مانند${cuts.length ? " و سوراخ‌های داخل تکه بریده با آن تکه می‌افتند" : ""}.`
+                      : "تای ناقص داشتی: فقط جاهایی که دو لایه روی هم بود، سوراخ دو تا شد."
+                    : "سوراخی نزدی؛ فقط برش‌ها را می‌بینی."}
+                </p>
+              </>
             ) : (
               <p className={styles.note}>اول روی کاغذ خودت حدس بزن سوراخ‌ها کجا می‌آیند؛ بعد باز کن.</p>
             )}
+            <Learn
+              title="یاد بگیر"
+              items={[
+                "قاعده: خط تا مثل آینه است. هر سوراخ و قرینه‌اش تا خط تا یک فاصله دارند.",
+                "ترفند: هر تای کامل، سوراخ‌ها را دو برابر می‌کند. ۱ تا ← ۲ سوراخ، ۲ تا ← ۴، ۳ تا ← ۸.",
+                "برای باز کردن، از تای آخر شروع کن و یکی‌یکی عقب برو.",
+                "سوراخ درست روی خط تا: نصفش در هر لایه است. باز که کنی، یک سوراخ کامل می‌شود، نه دو تا.",
+                "تای ناقص: فقط جایی که لبه تاشده آمده دو لایه است. سوراخ همان‌جا دو تا می‌شود و جاهای دیگر یکی.",
+                "سوراخ داخل تکه‌ای که بریده‌ای، با همان تکه می‌افتد و دیگر دیده نمی‌شود.",
+              ]}
+            />
           </>
         )}
 
         {mode === "show" && (
           <>
             <p className={styles.note}>
-              {ex === SAMPLE ? "یک نمونه" : "کاغذی که خودت تا کردی"}: {fa(K)} تا. هر بار یک تا را باز می‌کنیم؛ خط تا مثل آینه است.
+              {ex === SAMPLE ? "یک نمونه" : "کاغذی که خودت تا کردی"}: {fa(K)} تا. هر بار یک تا را باز می‌کنیم. خط تا مثل آینه است.
             </p>
             <div className={styles.row}>
               <button className={styles.clear} onClick={() => showStep(s - 1)} disabled={s === 0}>
@@ -567,25 +721,36 @@ export function PaperTool() {
             </div>
             <p className={styles.stepText}>
               {s === 0
-                ? `کاغذ تاشده با ${fa(ex.punches.length)} سوراخ${exCuts.length ? " و برش" : ""}. ${fa(2 ** K)} لایه روی هم است، پس هر سوراخ از ${fa(2 ** K)} لایه رد شده.`
-                : `تای ${fa(K - s + 1)} باز شد: هر سوراخ نسبت به خط‌چین قرینه شد${onFold ? `؛ سوراخ روی خط تا قرینه خودش است و یکی می‌ماند (دو نیمه‌اش به هم رسیدند)` : ""}. حالا ${fa(shownHoles.length)} سوراخ.`}
+                ? exAllFull
+                  ? `کاغذ تاشده با ${fa(ex.punches.length)} سوراخ${exCuts.length ? " و برش" : ""}. ${fa(2 ** K)} لایه روی هم است، پس هر سوراخ از ${fa(2 ** K)} لایه رد شده.`
+                  : `کاغذ تاشده با ${fa(ex.punches.length)} سوراخ${exCuts.length ? " و برش" : ""}. تای ناقص دارد، پس همه جا به یک اندازه لایه ندارد.`
+                : `تای ${fa(K - s + 1)} باز شد. هر سوراخ آن طرف خط‌چین قرینه شد${onFold ? `. سوراخ روی خط تا یکی ماند: دو نیمه‌اش به هم رسیدند` : ""}. حالا ${fa(now.holes.length)} سوراخ.`}
             </p>
             <PaperSvg
               S={ex.S}
               size={240}
+              sheet={ex.start}
               shape={exBefore[K - s]}
               outline
-              holes={shownHoles}
-              removed={unfoldPolys(exCuts, open)}
+              holeShapes={now.shapes}
+              removed={now.removed}
               mirror={s ? ex.folds[K - s].line : undefined}
               links={links}
-              creases={creases(ex.S, ex.folds, K - s)}
+              creases={creases(ex.S, ex.folds, K - s, ex.start)}
               label={`مرحله ${fa(s)}`}
             />
             <p className={`${styles.status} ${styles.info}`}>
               {counts.map((n) => fa(n)).join(" ← ")} سوراخ
             </p>
-            <p className={styles.note}>خط‌چین آبی هر سوراخ را به قرینه‌اش وصل می‌کند: هر دو تا خط تا یک فاصله دارند.</p>
+            <p className={styles.note}>خط‌چین آبی هر سوراخ را به قرینه‌اش وصل می‌کند. هر دو تا خط تا یک فاصله دارند.</p>
+            <Learn
+              title="چرا این‌طور می‌شود؟"
+              items={[
+                "کاغذ تاشده چند لایه روی هم است. سوراخ از همه لایه‌ها رد می‌شود.",
+                "وقتی یک تا را باز می‌کنی، لایه بالایی مثل آینه برمی‌گردد. پس سوراخ‌هایش آن طرف خط تا می‌افتند.",
+                "ترفند شمردن: در تای کامل، تعداد سوراخ‌ها دو برابر می‌شود؛ منهای سوراخ‌هایی که روی خط تا هستند.",
+              ]}
+            />
           </>
         )}
 

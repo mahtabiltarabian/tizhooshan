@@ -171,9 +171,9 @@ export const square = (S: number): Poly => [
 /** The folded shape after a fold: the side that stays. */
 export const foldShape = (poly: Poly, f: Fold): Poly => clip(poly, f.line, (-f.moving) as 1 | -1);
 
-/** Shapes before each fold, then the final folded shape (length = folds + 1). */
-export function shapes(S: number, folds: Fold[]): Poly[] {
-  const out = [square(S)];
+/** Shapes before each fold, then the final folded shape (length = folds + 1). `start`: the open paper (default the S×S square). */
+export function shapes(S: number, folds: Fold[], start: Poly = square(S)): Poly[] {
+  const out = [start];
   for (const f of folds) out.push(foldShape(out[out.length - 1], f));
   return out;
 }
@@ -193,25 +193,42 @@ export function symmetryLines(poly: Poly, kinds: LineKind[] = ["v", "h", "d", "a
 const inSquare = (p: Pt, S: number) => p[0] > 0 && p[1] > 0 && p[0] < S && p[1] < S;
 const dedupePts = (pts: Pt[]) => pts.filter((p, i) => pts.findIndex((q) => samePoint(p, q)) === i);
 
-/** Unfold points punched through the folded paper: mirror across each fold, last first. */
-export function unfoldPoints(pts: Pt[], folds: Fold[]): Pt[] {
+/**
+ * Unfold points punched through the folded paper: mirror across each fold,
+ * last first. With `start` (the paper before the first of these folds) a
+ * mirror image is kept only where there was paper under the flap, which is
+ * what a partial fold needs; full folds give the same either way.
+ */
+export function unfoldPoints(pts: Pt[], folds: Fold[], start?: Poly): Pt[] {
+  const before = start && shapes(0, folds, start);
   let out = dedupePts(pts);
-  for (let i = folds.length - 1; i >= 0; i--) out = dedupePts([...out, ...out.map((p) => reflect(p, folds[i].line))]);
+  for (let i = folds.length - 1; i >= 0; i--) {
+    const mirrored = out.map((p) => reflect(p, folds[i].line)).filter((p) => !before || within(p, before[i]));
+    out = dedupePts([...out, ...mirrored]);
+  }
   return out;
 }
 
-/** Unfold polygons (cut-away pieces) the same way. */
-export function unfoldPolys(polys: Poly[], folds: Fold[]): Poly[] {
-  let out = polys;
-  for (let i = folds.length - 1; i >= 0; i--) out = [...out, ...out.map((p) => reflectPoly(p, folds[i].line))];
+/** Unfold polygons (cut-away pieces) the same way; with `start`, each mirror image is trimmed to the paper under the flap. */
+export function unfoldPolys(polys: Poly[], folds: Fold[], start?: Poly): Poly[] {
+  const before = start && shapes(0, folds, start);
+  // A hole punched at the edge sticks out of the paper: only the part on the paper counts.
+  let out = before ? polys.map((p) => intersect(p, before[folds.length])).filter((p) => p.length > 2 && area(p) > EPS) : polys;
+  for (let i = folds.length - 1; i >= 0; i--) {
+    const mirrored = out.map((p) => reflectPoly(p, folds[i].line));
+    out = [...out, ...(before ? mirrored.map((p) => intersect(p, before[i])).filter((p) => p.length > 2 && area(p) > EPS) : mirrored)];
+  }
   return out;
 }
 
-/** Unfold cut segments the same way. */
-export function unfoldSegments(segs: [Pt, Pt][], folds: Fold[]): [Pt, Pt][] {
+/** Unfold cut segments the same way; with `start`, each mirror image is trimmed to the paper under the flap. */
+export function unfoldSegments(segs: [Pt, Pt][], folds: Fold[], start?: Poly): [Pt, Pt][] {
+  const before = start && shapes(0, folds, start);
   let out = segs;
-  for (let i = folds.length - 1; i >= 0; i--)
-    out = [...out, ...out.map(([a, b]): [Pt, Pt] => [reflect(a, folds[i].line), reflect(b, folds[i].line)])];
+  for (let i = folds.length - 1; i >= 0; i--) {
+    const mirrored = out.map(([a, b]): [Pt, Pt] => [reflect(a, folds[i].line), reflect(b, folds[i].line)]);
+    out = [...out, ...(before ? mirrored.map((sg) => clipSegment(sg, before[i])).filter((sg): sg is [Pt, Pt] => !!sg) : mirrored)];
+  }
   return out;
 }
 
@@ -220,12 +237,12 @@ export function unfoldSegments(segs: [Pt, Pt][], folds: Fold[]): [Pt, Pt][] {
  * earlier ones). With `from`, the paper is still folded by the first `from`
  * folds and only the creases of the folds after them are shown.
  */
-export function creases(S: number, folds: Fold[], from = 0): [Pt, Pt][] {
-  const before = shapes(S, folds);
+export function creases(S: number, folds: Fold[], from = 0, start?: Poly): [Pt, Pt][] {
+  const before = shapes(S, folds, start);
   return folds.flatMap((f, i) => {
     if (i < from) return [];
     const c = chord(f.line, before[i]);
-    return c ? unfoldSegments([c], folds.slice(from, i)) : [];
+    return c ? unfoldSegments([c], folds.slice(from, i), start && before[from]) : [];
   });
 }
 
@@ -343,7 +360,7 @@ export function pointInPoly(p: Pt, poly: Poly): boolean {
 /** Inside or on the edge of a convex polygon. */
 const inOrOn = (p: Pt, poly: Poly) => inside(p, poly) || onBoundary(p, poly);
 
-/** The half-grid point (multiples of ½) of the shape, edge included, nearest to p. */
+/** The half-grid point (multiples of ½) of the shape, edge included, or corner of the shape, nearest to p. */
 export function snapToShape(p: Pt, shape: Poly, S: number): Pt {
   let best: Pt = [0, 0];
   let bestD = Infinity;
@@ -356,6 +373,14 @@ export function snapToShape(p: Pt, shape: Poly, S: number): Pt {
         bestD = d;
       }
     }
+  // The paper's own corners too (a round sheet has few grid points on its edge).
+  for (const q of shape) {
+    const d = (q[0] - p[0]) ** 2 + (q[1] - p[1]) ** 2;
+    if (d < bestD - EPS) {
+      best = q;
+      bestD = d;
+    }
+  }
   return best;
 }
 
@@ -488,9 +513,9 @@ export interface Facet {
 const applyFolds = (p: Pt, moved: boolean[], folds: Fold[]) => moved.reduce((q, m, j) => (m ? reflect(q, folds[j].line) : q), p);
 const undoFolds = (p: Pt, moved: boolean[], folds: Fold[]) => moved.reduceRight((q, m, j) => (m ? reflect(q, folds[j].line) : q), p);
 
-/** Split the paper into the panels that move together; there are 2^folds of them. */
-export function facets(S: number, folds: Fold[]): Facet[] {
-  let list: Facet[] = [{ poly: square(S), moved: [] }];
+/** Split the paper into the panels that move together; there are 2^folds of them (fewer with partial folds). */
+export function facets(S: number, folds: Fold[], start: Poly = square(S)): Facet[] {
+  let list: Facet[] = [{ poly: start, moved: [] }];
   folds.forEach((f) => {
     const next: Facet[] = [];
     for (const fa of list) {
@@ -587,10 +612,258 @@ export function cornerCut(shape: Poly, vertex: number, leg = 1): Poly {
 }
 
 // ---------------------------------------------------------------------------
+// Any paper, any fold, a punch anywhere (explore).
+
+const TOL = 1e-5;
+
+/** Inside or on the edge of a convex polygon, with room for rounding. */
+export function within(p: Pt, poly: Poly, tol = TOL): boolean {
+  if (poly.length < 3) return false;
+  let a2 = 0;
+  for (let i = 0; i < poly.length; i++) {
+    const [x1, y1] = poly[i];
+    const [x2, y2] = poly[(i + 1) % poly.length];
+    a2 += x1 * y2 - x2 * y1;
+  }
+  const o = Math.sign(a2) || 1;
+  for (let i = 0; i < poly.length; i++) {
+    const a = poly[i];
+    const b = poly[(i + 1) % poly.length];
+    const len = Math.hypot(b[0] - a[0], b[1] - a[1]);
+    if (len < 1e-12) continue;
+    const d = (o * ((b[0] - a[0]) * (p[1] - a[1]) - (b[1] - a[1]) * (p[0] - a[0]))) / len;
+    if (d < -tol) return false;
+  }
+  return true;
+}
+
+/** Part of segment ab inside a convex polygon (Cyrus–Beck), or null. */
+export function clipSegment([a, b]: [Pt, Pt], poly: Poly): [Pt, Pt] | null {
+  let a2 = 0;
+  for (let i = 0; i < poly.length; i++) a2 += poly[i][0] * poly[(i + 1) % poly.length][1] - poly[(i + 1) % poly.length][0] * poly[i][1];
+  const p = a2 < 0 ? [...poly].reverse() : poly;
+  let t0 = 0;
+  let t1 = 1;
+  const d: Pt = [b[0] - a[0], b[1] - a[1]];
+  for (let i = 0; i < p.length; i++) {
+    const e0 = p[i];
+    const e1 = p[(i + 1) % p.length];
+    const n: Pt = [-(e1[1] - e0[1]), e1[0] - e0[0]]; // inward for CCW
+    const num = n[0] * (a[0] - e0[0]) + n[1] * (a[1] - e0[1]);
+    const den = n[0] * d[0] + n[1] * d[1];
+    if (Math.abs(den) < 1e-12) {
+      if (num < -1e-9) return null;
+      continue;
+    }
+    const t = -num / den;
+    if (den > 0) t0 = Math.max(t0, t);
+    else t1 = Math.min(t1, t);
+    if (t0 > t1 + 1e-9) return null;
+  }
+  if (t1 - t0 < 1e-6) return null;
+  return [
+    [clean(a[0] + d[0] * t0), clean(a[1] + d[1] * t0)],
+    [clean(a[0] + d[0] * t1), clean(a[1] + d[1] * t1)],
+  ];
+}
+
+export type PaperKind = "square" | "rect" | "triangle" | "circle";
+export const PAPER_KINDS: PaperKind[] = ["square", "rect", "triangle", "circle"];
+const CIRCLE_SIDES = 32;
+
+/**
+ * The open paper on the S×S board: the whole square, a strip half as tall,
+ * a right-angled triangle standing on its long side, or a round sheet (a
+ * 32-sided polygon). All are centred, so their mirror lines sit on the grid.
+ */
+export function paperShape(kind: PaperKind, S: number): Poly {
+  switch (kind) {
+    case "square":
+      return square(S);
+    case "rect":
+      return [
+        [0, S / 4],
+        [S, S / 4],
+        [S, (3 * S) / 4],
+        [0, (3 * S) / 4],
+      ];
+    case "triangle":
+      return [
+        [0, S / 4],
+        [S, S / 4],
+        [S / 2, (3 * S) / 4],
+      ];
+    case "circle":
+      return Array.from({ length: CIRCLE_SIDES }, (_, i): Pt => {
+        const t = (2 * Math.PI * i) / CIRCLE_SIDES;
+        return [clean(S / 2 + (S / 2) * Math.cos(t)), clean(S / 2 + (S / 2) * Math.sin(t))];
+      });
+  }
+}
+
+/** The line through two points, if it is one of the four kinds. */
+function lineThrough(a: Pt, b: Pt): FoldLine | null {
+  const dx = b[0] - a[0];
+  const dy = b[1] - a[1];
+  if (Math.abs(dx) < 1e-6) return { kind: "v", c: clean(a[0]) };
+  if (Math.abs(dy) < 1e-6) return { kind: "h", c: clean(a[1]) };
+  if (Math.abs(dx - dy) < 1e-6) return { kind: "d", c: clean(a[1] - a[0]) };
+  if (Math.abs(dx + dy) < 1e-6) return { kind: "a", c: clean(a[0] + a[1]) };
+  return null;
+}
+
+/**
+ * A partial fold: the flap is the smaller part and lands wholly on the paper
+ * that stays, so the folded paper is the part that stays (as with a full
+ * fold), but only where the flap lies are there two layers.
+ */
+export function flapFits(shape: Poly, f: Fold): boolean {
+  const flap = clip(shape, f.line, f.moving);
+  const stay = clip(shape, f.line, (-f.moving) as 1 | -1);
+  if (flap.length < 3 || stay.length < 3 || area(flap) < EPS) return false;
+  return reflectPoly(flap, f.line).every((p) => within(p, stay));
+}
+
+/** Folds that turn over only part of the paper: a strip a quarter wide at an edge, or a corner. */
+export function partialFolds(shape: Poly): Fold[] {
+  const out: Fold[] = [];
+  const whole = area(shape);
+  const add = (line: FoldLine | null, moving: 1 | -1) => {
+    if (!line || !Number.isInteger(line.c)) return;
+    if (out.some((o) => o.line.kind === line.kind && Math.abs(o.line.c - line.c) < 1e-6 && o.moving === moving)) return;
+    const f: Fold = { line, moving };
+    if (flapFits(shape, f) && area(clip(shape, line, moving)) < whole / 2 - 1e-6) out.push(f);
+  };
+  const xs = shape.map((p) => p[0]);
+  const ys = shape.map((p) => p[1]);
+  const [x0, x1, y0, y1] = [Math.min(...xs), Math.max(...xs), Math.min(...ys), Math.max(...ys)];
+  add({ kind: "v", c: clean(x1 - (x1 - x0) / 4) }, 1);
+  add({ kind: "v", c: clean(x0 + (x1 - x0) / 4) }, -1);
+  add({ kind: "h", c: clean(y1 - (y1 - y0) / 4) }, 1);
+  add({ kind: "h", c: clean(y0 + (y1 - y0) / 4) }, -1);
+  // Corners with a right angle or sharper: fold the tip over, the legs half the shorter edge.
+  const n = shape.length;
+  shape.forEach((v, i) => {
+    const prev = shape[(i + n - 1) % n];
+    const next = shape[(i + 1) % n];
+    const l1 = Math.hypot(prev[0] - v[0], prev[1] - v[1]);
+    const l2 = Math.hypot(next[0] - v[0], next[1] - v[1]);
+    if (l1 < EPS || l2 < EPS) return;
+    const cos = ((prev[0] - v[0]) * (next[0] - v[0]) + (prev[1] - v[1]) * (next[1] - v[1])) / (l1 * l2);
+    if (cos < -1e-6) return; // blunter than a right angle
+    const L = Math.min(l1, l2) / 2;
+    const p1: Pt = [clean(v[0] + ((prev[0] - v[0]) * L) / l1), clean(v[1] + ((prev[1] - v[1]) * L) / l1)];
+    const p2: Pt = [clean(v[0] + ((next[0] - v[0]) * L) / l2), clean(v[1] + ((next[1] - v[1]) * L) / l2)];
+    const line = lineThrough(p1, p2);
+    if (line) add(line, side(v, line) > 0 ? 1 : -1);
+  });
+  return out;
+}
+
+/** Full folds of a shape: each mirror line, either side over. */
+export const fullFolds = (shape: Poly): Fold[] => symmetryLines(shape).flatMap((line) => [1, -1].map((moving) => ({ line, moving: moving as 1 | -1 })));
+
+/** Is `f` a full fold of `shape` (the two halves match)? */
+export const isFullFold = (shape: Poly, f: Fold) => symmetryLines(shape).some((l) => l.kind === f.line.kind && Math.abs(l.c - f.line.c) < 1e-6);
+
+/** A punched hole's radius, in grid cells. */
+export const HOLE_R = 0.27;
+
+/**
+ * Where a punch lands: the nearest half-grid point (cell centres, the middle
+ * of grid edges, grid corners) or corner of the paper, edge included, so a
+ * hole can go anywhere: the middle, a corner, an open edge or a folded edge.
+ */
+export const snapPunch = (p: Pt, shape: Poly, S: number): Pt => snapToShape(p, shape, S);
+
+/** A punched hole as a 24-sided polygon, so it can be folded open and trimmed like a cut piece. */
+export const holeDisc = ([x, y]: Pt, r = HOLE_R): Poly =>
+  Array.from({ length: 24 }, (_, i): Pt => [clean(x + r * Math.cos((i * Math.PI) / 12)), clean(y + r * Math.sin((i * Math.PI) / 12))]);
+
+/** Is there paper at p on the open sheet `start`, once the pieces `gone` (holes and cuts) are taken out? */
+export const isPaperAt = (p: Pt, start: Poly, gone: Poly[]): boolean => within(p, start, 0) && !gone.some((poly) => pointInPoly(p, poly) && !onBoundary(p, poly));
+
+/** Sample points spread over a hole (a little inside its rim): the centre and three rings. */
+const HOLE_SAMPLES: Pt[] = [
+  [0, 0],
+  ...[0.3, 0.6, 0.9].flatMap((f) => Array.from({ length: 16 }, (_, i): Pt => [f * HOLE_R * Math.cos((i * Math.PI) / 8), f * HOLE_R * Math.sin((i * Math.PI) / 8)])),
+];
+
+/**
+ * Holes still to be seen after the cuts: some part of the hole is on the paper
+ * and outside every piece cut away. A hole wholly inside a cut-away piece goes
+ * with it; one that half sticks out of the cut (or out of an open edge) still
+ * leaves a notch and counts, the same as a half hole on an open edge.
+ */
+export const visibleHoles = (holes: Pt[], removed: Poly[], start: Poly): Pt[] =>
+  holes.filter(
+    (h) => within(h, start) && HOLE_SAMPLES.some(([dx, dy]) => isPaperAt([h[0] + dx, h[1] + dy], start, removed)),
+  );
+
+/** How many layers of paper lie at a point of the folded paper (inside a panel, not on its edge). */
+export function layersAt(p: Pt, S: number, folds: Fold[], start: Poly = square(S)): number {
+  return facets(S, folds, start).filter((fa) => {
+    const q = foldedPoly(fa, folds);
+    return inside(p, q);
+  }).length;
+}
+
+// ---------------------------------------------------------------------------
+// Transparent paper: marks drawn on a clear sheet show through every layer.
+
+/** A half-cell triangle in cell (i, j) with its right angle at corner k (0 bottom-left, 1 bottom-right, 2 top-right, 3 top-left). */
+export function cellTriangle(i: number, j: number, k: number): Poly {
+  const c: Pt[] = [
+    [i, j],
+    [i + 1, j],
+    [i + 1, j + 1],
+    [i, j + 1],
+  ];
+  return [c[k % 4], c[(k + 1) % 4], c[(k + 3) % 4]];
+}
+
+const markCell = (m: Poly): Pt => [Math.floor(Math.min(...m.map((p) => p[0])) + EPS) + 0.5, Math.floor(Math.min(...m.map((p) => p[1])) + EPS) + 0.5];
+
+/**
+ * Where a mark on the open sheet lies once every fold is made, or null if a
+ * fold line cuts through it. A mark on the flap turns over with it, so it is
+ * mirrored; with `slide` it is moved across without turning (a mistake).
+ */
+export function foldMark(m: Poly, folds: Fold[], slide = false): Poly | null {
+  let cur = m;
+  for (const f of folds) {
+    const sides = cur.map((p) => side(p, f.line) * f.moving);
+    if (sides.some((v) => v > EPS) && sides.some((v) => v < -EPS)) return null;
+    if (!sides.some((v) => v > EPS)) continue;
+    if (!slide) cur = reflectPoly(cur, f.line);
+    else {
+      const c = markCell(cur);
+      const r = reflect(c, f.line);
+      cur = cur.map(([x, y]): Pt => [clean(x + r[0] - c[0]), clean(y + r[1] - c[1])]);
+    }
+  }
+  return cur;
+}
+
+/** Marks key: which half-cell triangles are inked, order ignored. */
+export const marksKey = (ms: Poly[]) =>
+  ms
+    .map((m) => m.map(([x, y]) => `${clean(x)},${clean(y)}`).sort().join("|"))
+    .sort()
+    .join(";");
+
+/** A mark mirrored inside its own cell, across a line like the fold's (for the "flipped the wrong marks" mistake). */
+function flipInCell(m: Poly, l: FoldLine): Poly {
+  const [cx, cy] = markCell(m);
+  const local: FoldLine = l.kind === "v" ? { kind: "v", c: cx } : l.kind === "h" ? { kind: "h", c: cy } : l.kind === "d" ? { kind: "d", c: clean(cy - cx) } : { kind: "a", c: clean(cx + cy) };
+  return reflectPoly(m, local);
+}
+
+// ---------------------------------------------------------------------------
 // Questions.
 
-export type PaperQuestionType = "holes" | "holesChoice" | "cutChoice" | "pieces" | "foldedShape" | "order";
-export type PaperMistake = "missingFold" | "wrongAxis" | "shifted" | "otherSide" | "otherCorner" | "offByOne";
+export type PaperQuestionType = "holes" | "holesChoice" | "cutChoice" | "pieces" | "foldedShape" | "order" | "transparent";
+export type PaperMistake = "missingFold" | "wrongAxis" | "shifted" | "otherSide" | "otherCorner" | "offByOne" | "notMirrored" | "missingLayer" | "flipWrong";
 
 interface Base {
   seed: number;
@@ -611,7 +884,9 @@ export type PaperQuestion =
    * the steps are the whole job instead (ORDER_ONE_FOLD): fold, punch
    * `punches` in the folded paper, open it. `punches` is empty otherwise.
    */
-  | (Base & { type: "order"; shown: number[]; punches: Pt[] });
+  | (Base & { type: "order"; shown: number[]; punches: Pt[] })
+  /** A clear sheet with `marks` (half-cell triangles) is folded; which picture is what you see from above? */
+  | (Base & { type: "transparent"; marks: Poly[]; options: Poly[][]; mistakes: (PaperMistake | null)[]; answer: number });
 
 /** The steps of a one-fold "order" question, in the right order. */
 export const ORDER_ONE_FOLD = ["fold", "punch", "open"] as const;
@@ -656,8 +931,59 @@ function choose<T>(rng: Rng, correct: T, candidates: { value: T; mistake: PaperM
   return { options: order.map((i) => chosen[i].value), mistakes: order.map((i) => chosen[i].mistake), answer: order.indexOf(0) };
 }
 
+const TRANSPARENT: Record<Level, { k: number; kinds: LineKind[]; diagonal: boolean; marks: number }> = {
+  1: { k: 1, kinds: ["v", "h"], diagonal: false, marks: 3 },
+  2: { k: 2, kinds: ["v", "h"], diagonal: false, marks: 3 },
+  3: { k: 2, kinds: ["v", "h", "d", "a"], diagonal: true, marks: 4 },
+};
+
+/** Fold a clear sheet with marks on it: what shows from above. */
+function makeTransparent(level: Level, seed: number, rng: Rng): PaperQuestion {
+  const S = 4;
+  const setup = TRANSPARENT[level];
+  for (let attempt = 0; attempt < 400; attempt++) {
+    const folds = randomFolds(rng, S, setup.k, setup.kinds, setup.diagonal);
+    const cells = shuffle(
+      rng,
+      Array.from({ length: S * S }, (_, n) => [n % S, Math.floor(n / S)] as Pt),
+    );
+    const marks: Poly[] = [];
+    const seen: Poly[] = [];
+    for (const [i, j] of cells) {
+      if (marks.length === setup.marks) break;
+      const m = cellTriangle(i, j, randInt(rng, 4));
+      const f = foldMark(m, folds);
+      // Not cut by a fold, and not landing in a cell another mark already shows in.
+      if (!f || seen.some((o) => samePoint(markCell(o), markCell(f)))) continue;
+      marks.push(m);
+      seen.push(f);
+    }
+    if (marks.length < setup.marks) continue;
+    const moved = marks.map((m, n) => !samePoly(m, seen[n]));
+    // Some marks turn over and some stay, or there is nothing to see.
+    if (!moved.some(Boolean) || moved.every(Boolean)) continue;
+    const last = folds[folds.length - 1].line;
+    const slid = marks.map((m) => foldMark(m, folds, true)!);
+    const candidates: { value: Poly[]; mistake: PaperMistake }[] = [
+      { value: slid, mistake: "notMirrored" },
+      { value: seen.filter((_, n) => !moved[n]), mistake: "missingLayer" },
+      { value: seen.map((m, n) => (moved[n] ? m : flipInCell(m, last))), mistake: "flipWrong" },
+      { value: seen.map((m) => flipInCell(m, last)), mistake: "flipWrong" },
+      { value: seen.map((m, n) => (moved[n] ? slid[n] : flipInCell(m, last))), mistake: "notMirrored" },
+    ];
+    // A wrong picture must still lie on the folded paper (a slid mark can stick out past a slanted edge).
+    const final = shapes(S, folds).at(-1)!;
+    const onPaper = candidates.filter((c) => c.value.every((m) => m.every((p) => within(p, final))));
+    const picked = choose(rng, seen, onPaper, marksKey);
+    if (picked.options.length < 4) continue;
+    return { type: "transparent", seed, level, S, folds, marks, ...picked };
+  }
+  throw new Error("no transparent question");
+}
+
 export function makePaperQuestion(type: PaperQuestionType, level: Level, seed: number): PaperQuestion {
   const rng = mulberry32(seed);
+  if (type === "transparent") return makeTransparent(level, seed, rng);
   const setup = SETUP[level];
   const S = setup.S;
   const k = setup.k;

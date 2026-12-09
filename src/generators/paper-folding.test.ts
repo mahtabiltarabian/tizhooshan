@@ -384,3 +384,268 @@ describe("free cuts", () => {
     expect(made).toBeGreaterThan(40);
   });
 });
+
+// ---------------------------------------------------------------------------
+// Any paper, partial folds, a punch anywhere, holes with cuts, transparent paper.
+
+import {
+  cellTriangle,
+  flapFits,
+  foldMark,
+  fullFolds,
+  holeDisc,
+  isPaperAt,
+  marksKey,
+  paperShape,
+  partialFolds,
+  snapPunch,
+  visibleHoles,
+  within,
+  cornerCut,
+  PAPER_KINDS,
+  type Poly,
+  type PaperKind,
+} from "./paper-folding";
+
+/** Every open point keeps its paper exactly when its folded spot is not punched or cut: the physical truth. */
+function checkOpenMatchesFolded(S: number, start: Poly, folds: Fold[], punches: Pt[], cuts: Poly[]) {
+  const gone = unfoldPolys([...punches.map((p) => holeDisc(p)), ...cuts], folds, start);
+  const foldedGone = [...punches.map((p) => holeDisc(p)), ...cuts];
+  let checked = 0;
+  for (let i = 0; i < 8 * S; i++)
+    for (let j = 0; j < 8 * S; j++) {
+      const p: Pt = [i / 8 + 0.0137, j / 8 + 0.0291];
+      if (!within(p, start, 0)) continue;
+      const q = foldPoint(p, folds);
+      const physical = !foldedGone.some((poly) => pointInPoly(q, poly));
+      expect(isPaperAt(p, start, gone), `at ${p}`).toBe(physical);
+      checked++;
+    }
+  expect(checked).toBeGreaterThan(10);
+}
+
+describe("paper shapes", () => {
+  it("square, strip, triangle and round sheet have the mirror lines you expect", () => {
+    const kinds = (k: PaperKind) => symmetryLines(paperShape(k, 4)).map((l) => l.kind).sort();
+    expect(kinds("square")).toEqual(["a", "d", "h", "v"]);
+    expect(kinds("rect")).toEqual(["h", "v"]);
+    expect(kinds("triangle")).toEqual(["v"]);
+    expect(kinds("circle")).toEqual(["a", "d", "h", "v"]);
+  });
+
+  it("a round sheet folds in half, then in quarters, then in eighths", () => {
+    let shape = paperShape("circle", 4);
+    const folds: Fold[] = [];
+    for (let n = 0; n < 3; n++) {
+      const options = fullFolds(shape);
+      expect(options.length).toBeGreaterThan(0);
+      folds.push(options[0]);
+      shape = shapes(4, folds, paperShape("circle", 4)).at(-1)!;
+    }
+    expect(area(shape) * 8).toBeCloseTo(area(paperShape("circle", 4)), 6);
+  });
+
+  it("the triangle folds in half, then the half folds along its own mirror line", () => {
+    const start = paperShape("triangle", 4);
+    const half = shapes(4, [fullFolds(start)[0]], start).at(-1)!;
+    expect(symmetryLines(half).length).toBe(1);
+  });
+});
+
+describe("partial folds", () => {
+  const sq = square(4);
+  it("a square offers four edge strips and four corners", () => {
+    const ps = partialFolds(sq);
+    expect(ps).toHaveLength(8);
+    for (const f of ps) expect(flapFits(sq, f)).toBe(true);
+    expect(ps.filter((f) => f.line.kind === "v" || f.line.kind === "h")).toHaveLength(4);
+  });
+
+  it("an edge strip: holes double only where the flap lies", () => {
+    const folds: Fold[] = [{ line: { kind: "v", c: 3 }, moving: 1 }];
+    expect(shapes(4, folds).at(-1)!.map((p) => p[0]).sort()).toEqual([0, 0, 3, 3]);
+    // Under the flap: two layers, two holes.
+    expect(unfoldPoints([[2.5, 2]], folds, sq).sort()).toEqual([[2.5, 2], [3.5, 2]]);
+    // Away from the flap: one layer, one hole (a full-fold rule would wrongly give two).
+    expect(unfoldPoints([[0.5, 2]], folds, sq)).toEqual([[0.5, 2]]);
+    expect(unfoldPoints([[0.5, 2]], folds)).toHaveLength(2);
+  });
+
+  it("a corner fold: a hole on the folded corner doubles, one far away does not", () => {
+    const folds: Fold[] = [{ line: { kind: "a", c: 2 }, moving: -1 }];
+    expect(flapFits(sq, folds[0])).toBe(true);
+    expect(unfoldPoints([[1.5, 1]], folds, sq).sort()).toEqual([[1, 0.5], [1.5, 1]]);
+    expect(unfoldPoints([[3, 3]], folds, sq)).toEqual([[3, 3]]);
+    // On the crease itself: one hole.
+    expect(unfoldPoints([[1, 1]], folds, sq)).toEqual([[1, 1]]);
+  });
+
+  it("a flap bigger than the rest is not a partial fold", () => {
+    expect(flapFits(sq, { line: { kind: "v", c: 1 }, moving: 1 })).toBe(false);
+    expect(flapFits(sq, { line: { kind: "v", c: 1 }, moving: -1 })).toBe(true);
+  });
+
+  it("panels still cover the paper exactly and land on the folded shape", () => {
+    const folds: Fold[] = [
+      { line: { kind: "v", c: 3 }, moving: 1 },
+      { line: { kind: "h", c: 2 }, moving: 1 },
+      { line: { kind: "a", c: 2 }, moving: -1 },
+    ];
+    const before = shapes(4, folds);
+    expect(flapFits(before[2], folds[2])).toBe(true);
+    const fs = facets(4, folds);
+    expect(fs.reduce((a, f) => a + area(f.poly), 0)).toBeCloseTo(16, 6);
+    for (const f of fs) expect(within(centroid(foldedPoly(f, folds)), before[3])).toBe(true);
+  });
+});
+
+/** A random mix of full and partial folds on a random paper. */
+const foldPlan = fc.record({
+  kind: fc.constantFrom<PaperKind>(...PAPER_KINDS),
+  S: fc.constantFrom(4, 8),
+  picks: fc.array(fc.nat(50), { minLength: 0, maxLength: 3 }),
+  punches: fc.array(fc.tuple(fc.double({ min: 0, max: 1, noNaN: true }), fc.double({ min: 0, max: 1, noNaN: true })), { minLength: 1, maxLength: 4 }),
+  cut: fc.option(fc.nat(40)),
+});
+
+function buildPlan(plan: { kind: PaperKind; S: number; picks: number[]; punches: [number, number][]; cut: number | null }) {
+  const start = paperShape(plan.kind, plan.S);
+  const folds: Fold[] = [];
+  let shape = start;
+  for (const n of plan.picks) {
+    const options = [...fullFolds(shape), ...partialFolds(shape)];
+    if (!options.length) break;
+    const f = options[n % options.length];
+    folds.push(f);
+    shape = shapes(plan.S, folds, start).at(-1)!;
+  }
+  const xs = shape.map((p) => p[0]);
+  const ys = shape.map((p) => p[1]);
+  const punches = plan.punches.map(([u, v]) => snapPunch([Math.min(...xs) + u * (Math.max(...xs) - Math.min(...xs)), Math.min(...ys) + v * (Math.max(...ys) - Math.min(...ys))], shape, plan.S));
+  const cuts = plan.cut === null ? [] : [cornerCut(shape, plan.cut % shape.length, plan.S === 8 ? 1.5 : 1)];
+  return { start, folds, shape, punches, cuts };
+}
+
+describe("a punch anywhere, with cuts too", () => {
+  it("punches snap to the half-grid or a corner of the folded paper, edges and fold lines included", () => {
+    const folded = shapes(4, [{ line: { kind: "v", c: 2 }, moving: 1 }]).at(-1)!;
+    expect(snapPunch([1.9, 1.1], folded, 4)).toEqual([2, 1]); // on the fold
+    expect(snapPunch([0.1, 3.9], folded, 4)).toEqual([0, 4]); // a corner of the sheet
+    expect(snapPunch([1.2, 0.1], folded, 4)).toEqual([1, 0]); // an open edge
+    const round = paperShape("circle", 4);
+    const p = snapPunch([3.95, 2.45], round, 4);
+    expect(within(p, round)).toBe(true);
+  });
+
+  it("a half hole on a fold opens into one whole hole; a quarter hole where two folds meet, into one", () => {
+    const folds: Fold[] = [
+      { line: { kind: "v", c: 2 }, moving: 1 },
+      { line: { kind: "h", c: 2 }, moving: 1 },
+    ];
+    const sq = square(4);
+    expect(unfoldPoints([[2, 2]], folds, sq)).toEqual([[2, 2]]);
+    // The quarter disc in the folded corner opens into the full disc.
+    const open = unfoldPolys([holeDisc([2, 2])], folds, sq);
+    expect(open.reduce((a, p) => a + area(p), 0)).toBeCloseTo(area(holeDisc([2, 2])), 6);
+    expect(isPaperAt([2.1, 2.1], sq, open)).toBe(false);
+    expect(isPaperAt([1.9, 1.9], sq, open)).toBe(false);
+  });
+
+  it("holes and a corner cut together open the right way (bug: the result was garbled)", () => {
+    const sq = square(4);
+    const folds: Fold[] = [
+      { line: { kind: "v", c: 2 }, moving: 1 },
+      { line: { kind: "h", c: 2 }, moving: 1 },
+    ];
+    const final = shapes(4, folds).at(-1)!;
+    const cut = cornerCut(final, final.findIndex((p) => p[0] === 0 && p[1] === 0), 1.5);
+    const punches: Pt[] = [
+      [0.3, 0.3], // wholly inside the cut corner (the leg is 1 here): cut away with it
+      [1.5, 1.5],
+      [1, 0], // on the cut's edge and the sheet's edge
+    ];
+    const holes = unfoldPoints(punches, folds, sq);
+    const cuts = unfoldPolys([cut], folds, sq);
+    // The four holes inside the cut corners are gone with the corners, not drawn on top of them.
+    const shown = visibleHoles(holes, cuts, sq);
+    expect(shown.some((h) => h[0] === 0.3 && h[1] === 0.3)).toBe(false);
+    expect(shown.filter((h) => [0.3, 3.7].includes(h[0]) && [0.3, 3.7].includes(h[1]))).toHaveLength(0);
+    expect(shown.filter((h) => [0.5, 1.5, 2.5, 3.5].includes(h[0]) && [0.5, 1.5, 2.5, 3.5].includes(h[1])).sort()).toEqual([
+      [1.5, 1.5],
+      [1.5, 2.5],
+      [2.5, 1.5],
+      [2.5, 2.5],
+    ]);
+    // And the opened picture is the folded one, point for point.
+    checkOpenMatchesFolded(4, sq, folds, punches, [cut]);
+    // Symmetric about both creases.
+    const gone = unfoldPolys([...punches.map((p) => holeDisc(p)), cut], folds, sq);
+    for (let i = 0; i < 32; i++)
+      for (let j = 0; j < 32; j++) {
+        const p: Pt = [i / 8 + 0.0137, j / 8 + 0.0291];
+        for (const f of folds) expect(isPaperAt(reflect(p, f.line), sq, gone)).toBe(isPaperAt(p, sq, gone));
+      }
+  });
+
+  it("a hole half inside a cut corner leaves a notch and is counted; one wholly inside goes with the corner", () => {
+    const sq = square(4);
+    const folds: Fold[] = [
+      { line: { kind: "v", c: 2 }, moving: 1 },
+      { line: { kind: "h", c: 2 }, moving: 1 },
+    ];
+    const final = shapes(4, folds).at(-1)!;
+    const cut = cornerCut(final, final.findIndex((p) => p[0] === 0 && p[1] === 0), 1);
+    const cuts = unfoldPolys([cut], folds, sq);
+    // (0.5, 0.5) sits on the cut line x + y = 1: half the hole is left, in all four corners.
+    expect(visibleHoles(unfoldPoints([[0.5, 0.5]], folds, sq), cuts, sq)).toHaveLength(4);
+    // (0.25, 0.25) is wholly inside the cut corner.
+    expect(visibleHoles(unfoldPoints([[0.25, 0.25]], folds, sq), cuts, sq)).toHaveLength(0);
+    // Open-edge half holes count too.
+    expect(visibleHoles(unfoldPoints([[0, 1.5]], folds, sq), cuts, sq)).toHaveLength(4);
+  });
+
+  it("any paper, full and partial folds, punches anywhere and a cut: the open sheet matches the folded one", () => {
+    fc.assert(
+      fc.property(foldPlan, (plan) => {
+        const { start, folds, punches, cuts } = buildPlan(plan);
+        checkOpenMatchesFolded(plan.S, start, folds, punches, cuts);
+        // Hole centres: each opened hole folds back onto a punch.
+        for (const h of unfoldPoints(punches, folds, start)) {
+          expect(within(h, start)).toBe(true);
+          const q = foldPoint(h, folds);
+          expect(punches.some((p) => Math.hypot(p[0] - q[0], p[1] - q[1]) < 1e-5)).toBe(true);
+        }
+      }),
+      { numRuns: 120 },
+    );
+  }, 60_000);
+});
+
+describe("transparent paper", () => {
+  it("a mark on the flap turns over (mirrored); a slide keeps it the same way round", () => {
+    const folds: Fold[] = [{ line: { kind: "v", c: 2 }, moving: 1 }];
+    const m = cellTriangle(3, 0, 0); // right angle bottom-left of cell (3, 0)
+    expect(samePoly(foldMark(m, folds)!, cellTriangle(0, 0, 1))).toBe(true);
+    expect(samePoly(foldMark(m, folds, true)!, cellTriangle(0, 0, 0))).toBe(true);
+    // A mark that stays is not moved.
+    expect(samePoly(foldMark(cellTriangle(1, 2, 3), folds)!, cellTriangle(1, 2, 3))).toBe(true);
+  });
+
+  it("questions: the answer is every mark folded point by point; four different pictures", () => {
+    fc.assert(
+      fc.property(level, seed, (l, s) => {
+        const q = makePaperQuestion("transparent", l, s);
+        if (q.type !== "transparent") throw new Error("type");
+        expect(q).toEqual(makePaperQuestion("transparent", l, s));
+        const final = shapes(q.S, q.folds).at(-1)!;
+        const truth = q.marks.map((m) => m.map((p) => foldPoint(p, q.folds)));
+        expect(marksKey(q.options[q.answer])).toBe(marksKey(truth));
+        expect(new Set(q.options.map(marksKey)).size).toBe(4);
+        expect(q.mistakes.filter((m) => m === null)).toHaveLength(1);
+        for (const opt of q.options) for (const m of opt) for (const p of m) expect(within(p, final)).toBe(true);
+        if (l === 3) expect(q.folds.some((f) => f.line.kind === "d" || f.line.kind === "a")).toBe(true);
+      }),
+      { numRuns: 200 },
+    );
+  });
+});

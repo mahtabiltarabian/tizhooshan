@@ -5,13 +5,21 @@
 // turning axis sits a little above everything already folded, so a flap
 // always lands on top, in the right layer order. Front of the paper is cream,
 // back is light blue, so folds are easy to follow.
+//
+// The sheet's face is one picture (a canvas texture in paper coordinates)
+// shared by every panel: the grid, ink marks, and the holes and cut-away
+// pieces punched out of it (see-through, with a dark rim). So a hole is real
+// empty space, a hole on a fold line is split between the two panels, and a
+// hole inside a cut-away piece simply is part of the gap.
 
 import { useEffect, useMemo } from "react";
-import { BackSide, BufferGeometry, DoubleSide, Matrix4, Shape, ShapeGeometry, Vector3 } from "three";
+import { BackSide, BufferGeometry, CanvasTexture, DoubleSide, FrontSide, Matrix4, Shape, ShapeGeometry, SRGBColorSpace, Vector3 } from "three";
 import {
+  clipSegment,
   facets as makeFacets,
-  intersect,
+  holeDisc,
   lineNormal,
+  square,
   type Fold,
   type Poly,
   type Pt,
@@ -19,7 +27,7 @@ import {
 
 const FRONT = "#fffaf0";
 const BACK = "#cfe0ff";
-const TABLE = "#e9edf5";
+const CLEAR = "#bfe3ff";
 const INK = "#0f172a";
 const CUT = "#e5484d";
 const LIFT = 0.03;
@@ -29,12 +37,18 @@ interface PaperSceneProps {
   folds: Fold[];
   /** 0 = flat and open, 1 = every fold made. */
   f: number;
+  /** The open paper (default the S×S square). */
+  start?: Poly;
   /** Hole centres in unfolded paper coordinates. */
   holes?: Pt[];
-  /** Cut-away pieces in unfolded paper coordinates. */
+  /** Cut-away pieces (or exact hole shapes) in unfolded paper coordinates. */
   removed?: Poly[];
   /** Straight cuts in unfolded paper coordinates. */
   cutLines?: [Pt, Pt][];
+  /** Ink marks on the sheet (both faces). */
+  inks?: Poly[];
+  /** Transparent paper: you see through it. */
+  clear?: boolean;
   grid?: boolean;
 }
 
@@ -48,6 +62,7 @@ const ccw = (poly: Poly): Poly => {
   return s < 0 ? [...poly].reverse() : poly;
 };
 
+/** ShapeGeometry uses the paper coordinates as texture coordinates, so one sheet picture fits every panel. */
 const shapeGeometry = (poly: Poly) => {
   const p = ccw(poly);
   const shape = new Shape();
@@ -57,59 +72,80 @@ const shapeGeometry = (poly: Poly) => {
   return new ShapeGeometry(shape);
 };
 
-/** Part of segment ab inside convex polygon (Cyrus–Beck), or null. */
-function clipSegment([a, b]: [Pt, Pt], poly: Poly): [Pt, Pt] | null {
-  const p = ccw(poly);
-  let t0 = 0;
-  let t1 = 1;
-  const d: Pt = [b[0] - a[0], b[1] - a[1]];
-  for (let i = 0; i < p.length; i++) {
-    const e0 = p[i];
-    const e1 = p[(i + 1) % p.length];
-    const n: Pt = [-(e1[1] - e0[1]), e1[0] - e0[0]]; // inward for CCW
-    const num = n[0] * (a[0] - e0[0]) + n[1] * (a[1] - e0[1]);
-    const den = n[0] * d[0] + n[1] * d[1];
-    if (Math.abs(den) < 1e-12) {
-      if (num < -1e-9) return null;
-      continue;
-    }
-    const t = -num / den;
-    if (den > 0) t0 = Math.max(t0, t);
-    else t1 = Math.min(t1, t);
-    if (t0 > t1 + 1e-9) return null;
-  }
-  if (t1 - t0 < 1e-6) return null;
-  return [
-    [a[0] + d[0] * t0, a[1] + d[1] * t0],
-    [a[0] + d[0] * t1, a[1] + d[1] * t1],
-  ];
-}
-
-const HOLE_R = 0.3;
-
-/** A hole as a 24-sided polygon. */
-const disc = ([x, y]: Pt): Poly => Array.from({ length: 24 }, (_, i): Pt => [x + HOLE_R * Math.cos((i * Math.PI) / 12), y + HOLE_R * Math.sin((i * Math.PI) / 12)]);
-
-/** Point strictly or on the edge of a convex polygon. */
-function contains(poly: Poly, [x, y]: Pt): boolean {
-  const p = ccw(poly);
-  for (let i = 0; i < p.length; i++) {
-    const [x1, y1] = p[i];
-    const [x2, y2] = p[(i + 1) % p.length];
-    if ((x2 - x1) * (y - y1) - (y2 - y1) * (x - x1) < -1e-9) return false;
-  }
-  return true;
-}
-
 /** Edges of a panel that are the sheet's own edge (fold lines inside the paper are not drawn: they would give folds away). */
-function outerEdges(poly: Poly, S: number): BufferGeometry {
-  const on = (v: number, c: number) => Math.abs(v - c) < 1e-6;
+function outerEdges(poly: Poly, start: Poly): BufferGeometry {
+  const onEdge = ([x, y]: Pt) =>
+    start.some((a, i) => {
+      const b = start[(i + 1) % start.length];
+      const len = Math.hypot(b[0] - a[0], b[1] - a[1]);
+      const cr = ((b[0] - a[0]) * (y - a[1]) - (b[1] - a[1]) * (x - a[0])) / len;
+      const t = ((x - a[0]) * (b[0] - a[0]) + (y - a[1]) * (b[1] - a[1])) / (len * len);
+      return Math.abs(cr) < 1e-5 && t > -1e-6 && t < 1 + 1e-6;
+    });
   const pts: Vector3[] = [];
   poly.forEach((a, i) => {
     const b = poly[(i + 1) % poly.length];
-    if ([0, S].some((c) => (on(a[0], c) && on(b[0], c)) || (on(a[1], c) && on(b[1], c)))) pts.push(new Vector3(a[0], a[1], 0), new Vector3(b[0], b[1], 0));
+    if (onEdge([(a[0] + b[0]) / 2, (a[1] + b[1]) / 2]) && onEdge(a) && onEdge(b)) pts.push(new Vector3(a[0], a[1], 0), new Vector3(b[0], b[1], 0));
   });
   return new BufferGeometry().setFromPoints(pts);
+}
+
+/** The sheet's face: paper where there is paper, see-through where a hole or cut is, grid and ink on top. */
+function sheetTexture(S: number, start: Poly, gone: Poly[], inks: Poly[], grid: boolean, clear: boolean): CanvasTexture {
+  const N = S > 4 ? 1024 : 512;
+  const k = N / S;
+  const canvas = document.createElement("canvas");
+  canvas.width = N;
+  canvas.height = N;
+  const ctx = canvas.getContext("2d")!;
+  const path = (poly: Poly) => {
+    ctx.beginPath();
+    poly.forEach(([x, y], i) => (i ? ctx.lineTo(x * k, (S - y) * k) : ctx.moveTo(x * k, (S - y) * k)));
+    ctx.closePath();
+  };
+  ctx.fillStyle = clear ? "rgba(255,255,255,0.4)" : "#ffffff";
+  path(start);
+  ctx.fill();
+  ctx.globalCompositeOperation = "source-atop";
+  if (grid) {
+    ctx.strokeStyle = clear ? "rgba(120,140,170,0.55)" : "#d8cdb8";
+    ctx.lineWidth = Math.max(1.5, k * 0.025);
+    for (let i = 1; i < S; i++) {
+      ctx.beginPath();
+      ctx.moveTo(i * k, 0);
+      ctx.lineTo(i * k, N);
+      ctx.moveTo(0, i * k);
+      ctx.lineTo(N, i * k);
+      ctx.stroke();
+    }
+  }
+  // Ink is solid even on clear paper.
+  ctx.globalCompositeOperation = "source-over";
+  ctx.fillStyle = INK;
+  for (const m of inks) {
+    path(m);
+    ctx.fill();
+  }
+  // Punch and cut: take the paper away...
+  ctx.globalCompositeOperation = "destination-out";
+  ctx.fillStyle = "#000";
+  for (const g of gone) {
+    path(g);
+    ctx.fill();
+  }
+  // ...and darken the paper's new edge, only where paper is left.
+  ctx.globalCompositeOperation = "source-atop";
+  ctx.strokeStyle = INK;
+  ctx.lineWidth = k * 0.07;
+  for (const g of gone) {
+    path(g);
+    ctx.stroke();
+  }
+  const tex = new CanvasTexture(canvas);
+  tex.colorSpace = SRGBColorSpace;
+  tex.repeat.set(1 / S, 1 / S);
+  tex.anisotropy = 4;
+  return tex;
 }
 
 /** A thin flat strip along a segment, drawn on both faces. */
@@ -129,12 +165,15 @@ function Strip({ seg, width, color, z }: { seg: [Pt, Pt]; width: number; color: 
   );
 }
 
-export function PaperScene({ S, folds, f, holes = [], removed = [], cutLines = [], grid = true }: PaperSceneProps) {
+export function PaperScene({ S, folds, f, start, holes = [], removed = [], cutLines = [], inks = [], clear = false, grid = true }: PaperSceneProps) {
   const k = folds.length;
+  const sheet = useMemo(() => start ?? square(S), [start, S]);
+  const sheetKey = JSON.stringify(sheet);
 
   // Panels, their geometry, and the height of each fold's turning axis.
   const model = useMemo(() => {
-    const list = makeFacets(S, folds);
+    const paper: Poly = JSON.parse(sheetKey);
+    const list = makeFacets(S, folds, paper);
     const axisHeights: number[] = [];
     const heights = list.map(() => 0);
     let top = 0;
@@ -148,43 +187,31 @@ export function PaperScene({ S, folds, f, holes = [], removed = [], cutLines = [
     });
     return {
       axisHeights,
-      panels: list.map((fa) => {
-        const geometry = shapeGeometry(fa.poly);
-        return {
-          ...fa,
-          geometry,
-          edges: outerEdges(fa.poly, S),
-          // Each hole clipped to the panel: one punched on a fold is half on each panel.
-          holes: holes
-            .filter((h) => contains(fa.poly, h))
-            .map((h) => intersect(disc(h), fa.poly))
-            .filter((d) => d.length > 2)
-            .map(shapeGeometry),
-          removed: removed.map((r) => intersect(r, fa.poly)).filter((r) => r.length > 2).map(shapeGeometry),
-          cuts: cutLines.map((s) => clipSegment(s, fa.poly)).filter((s): s is [Pt, Pt] => !!s),
-          grid: grid
-            ? [
-                ...Array.from({ length: S - 1 }, (_, i): [Pt, Pt] => [[i + 1, 0], [i + 1, S]]),
-                ...Array.from({ length: S - 1 }, (_, i): [Pt, Pt] => [[0, i + 1], [S, i + 1]]),
-              ]
-                .map((s) => clipSegment(s, fa.poly))
-                .filter((s): s is [Pt, Pt] => !!s)
-            : [],
-        };
-      }),
+      panels: list.map((fa) => ({
+        ...fa,
+        geometry: shapeGeometry(fa.poly),
+        edges: outerEdges(fa.poly, paper),
+        cuts: cutLines.map((s) => clipSegment(s, fa.poly)).filter((s): s is [Pt, Pt] => !!s),
+      })),
     };
-  }, [S, folds, holes, removed, cutLines, grid]);
+  }, [S, folds, sheetKey, cutLines]);
+
+  // The sheet's picture: rebuilt only when a hole, cut or mark changes (not on every animation frame).
+  const faceKey = JSON.stringify([holes, removed, inks, grid, clear]);
+  const texture = useMemo(() => {
+    const [h, r, m, g, c] = JSON.parse(faceKey) as [Pt[], Poly[], Poly[], boolean, boolean];
+    return sheetTexture(S, JSON.parse(sheetKey), [...r, ...h.map((p) => holeDisc(p))], m, g, c);
+  }, [S, sheetKey, faceKey]);
 
   useEffect(
     () => () =>
       model.panels.forEach((p) => {
         p.geometry.dispose();
         p.edges.dispose();
-        p.removed.forEach((g) => g.dispose());
-        p.holes.forEach((g) => g.dispose());
       }),
     [model],
   );
+  useEffect(() => () => texture.dispose(), [texture]);
 
   // Turn about each fold line, in order, by however far that fold has got.
   const matrixFor = (moved: boolean[]) => {
@@ -207,38 +234,43 @@ export function PaperScene({ S, folds, f, holes = [], removed = [], cutLines = [
   };
 
   const scale = 4 / S;
+  // Opaque paper: pixels under half alpha are dropped, so holes are truly empty. Clear paper: blended.
+  const look = clear ? { transparent: true, depthWrite: false, alphaTest: 0.01 } : { alphaTest: 0.5 };
 
   return (
     <group rotation={[-Math.PI / 2, 0, 0]} position={[0, 0.02, 0]} scale={scale}>
       <group position={[-S / 2, -S / 2, 0]}>
         {model.panels.map((p, i) => (
           <group key={i} matrixAutoUpdate={false} matrix={matrixFor(p.moved)}>
-            <mesh geometry={p.geometry} castShadow>
-              <meshStandardMaterial color={FRONT} emissive={FRONT} emissiveIntensity={0.35} roughness={0.85} toneMapped={false} />
+            <mesh geometry={p.geometry} castShadow={!clear}>
+              <meshStandardMaterial
+                color={clear ? CLEAR : FRONT}
+                map={texture}
+                emissive={clear ? CLEAR : FRONT}
+                emissiveMap={texture}
+                emissiveIntensity={0.35}
+                roughness={0.85}
+                side={FrontSide}
+                toneMapped={false}
+                {...look}
+              />
             </mesh>
             <mesh geometry={p.geometry}>
-              <meshStandardMaterial color={BACK} emissive={BACK} emissiveIntensity={0.35} roughness={0.85} side={BackSide} toneMapped={false} />
+              <meshStandardMaterial
+                color={clear ? CLEAR : BACK}
+                map={texture}
+                emissive={clear ? CLEAR : BACK}
+                emissiveMap={texture}
+                emissiveIntensity={0.35}
+                roughness={0.85}
+                side={BackSide}
+                toneMapped={false}
+                {...look}
+              />
             </mesh>
             <lineSegments geometry={p.edges}>
               <lineBasicMaterial color="#9a8f7c" />
             </lineSegments>
-            {p.grid.map((s, j) => (
-              <Strip key={`g${j}`} seg={s} width={0.02} color="#d8cdb8" z={0.001} />
-            ))}
-            {p.holes.map((g, j) =>
-              [0.003, -0.003].map((z) => (
-                <mesh key={`h${j}${z}`} geometry={g} position={[0, 0, z]}>
-                  <meshBasicMaterial color={INK} side={DoubleSide} />
-                </mesh>
-              )),
-            )}
-            {p.removed.map((g, j) =>
-              [0.003, -0.003].map((z) => (
-                <mesh key={`r${j}${z}`} geometry={g} position={[0, 0, z]}>
-                  <meshBasicMaterial color={TABLE} side={DoubleSide} />
-                </mesh>
-              )),
-            )}
             {p.cuts.map((s, j) => (
               <Strip key={`c${j}`} seg={s} width={0.09} color={CUT} z={0.004} />
             ))}

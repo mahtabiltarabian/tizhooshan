@@ -4,7 +4,7 @@ import { PAPER_GUIDE } from "./guide";
 
 // The hand-picked scenes in the teacher guide, rebuilt the way the tool's
 // hash reader builds them (PaperTool: #try=type&level&seed, #show(&step=n), #f=x).
-const TYPES: PaperQuestionType[] = ["holes", "holesChoice", "cutChoice", "pieces", "foldedShape", "order"];
+const TYPES: PaperQuestionType[] = ["holes", "holesChoice", "cutChoice", "pieces", "foldedShape", "order", "transparent"];
 
 const examples = PAPER_GUIDE.examples ?? [];
 const build = (hash: string): PaperQuestion => {
@@ -70,6 +70,13 @@ describe("paper guide examples", () => {
     expect(q.options[q.answer]).not.toBe(layers);
   });
 
+  it("transparent: option 4 moves the marks without turning them over", () => {
+    const q = build(byFor(4));
+    if (q.type !== "transparent") throw new Error("expected transparent");
+    expect(q.mistakes[3]).toBe("notMirrored");
+    expect(q.answer).not.toBe(3);
+  });
+
   it("the hole counts in the notes", () => {
     const count = (hash: string) => {
       const q = build(hash);
@@ -79,6 +86,9 @@ describe("paper guide examples", () => {
     expect(count("try=holes&level=1&seed=4")).toBe(2);
     expect(count("try=holes&level=2&seed=2")).toBe(4);
     expect(count("try=holes&level=3&seed=7")).toBe(8);
+    const clear = build("try=transparent&level=1&seed=5");
+    expect(clear.type).toBe("transparent");
+    expect(clear.type === "transparent" && clear.marks.length).toBe(3);
     const shape = build("try=foldedShape&level=2&seed=2");
     expect(shape.type === "foldedShape" && shape.mistakes.filter((m) => m === "otherSide")).toHaveLength(2);
   });
