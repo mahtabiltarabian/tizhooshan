@@ -45,6 +45,7 @@ import { PaperScene } from "./PaperScene";
 import { PaperSvg, type PaperPad } from "./Pictures";
 import pictureStyles from "./Pictures.module.css";
 import { PAPER_TYPE_LABEL, PaperTryPanel, startsFolded, type PaperDisplay } from "./PaperTryPanel";
+import { playMs } from "@/toolkit/speed";
 
 type Mode = "explore" | "show" | "try";
 type Tool = "punch" | "corner" | "free";
@@ -148,7 +149,7 @@ export function PaperTool() {
     let frame = 0;
     const start = performance.now();
     const tick = (now: number) => {
-      const a = Math.min(1, (now - start) / run.ms);
+      const a = Math.min(1, (now - start) / playMs(run.ms));
       setF(run.from + (run.to - run.from) * a);
       if (a < 1) frame = requestAnimationFrame(tick);
       else setRun(null);
