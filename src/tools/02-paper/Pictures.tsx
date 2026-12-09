@@ -2,8 +2,10 @@
 
 // Flat pictures of the paper, drawn the way exam sheets draw them: the paper
 // on a faint grid, the fold line dashed with a curved arrow for the flap,
-// holes as dark dots, cut-away parts with a dashed edge, cuts in red with ✂.
-// Paper coordinates have y up; the picture has y down.
+// cuts in red with ✂. Holes and cut-away parts are real gaps (an SVG mask
+// takes them out of the paper, so you see the table through them) with a
+// dark rim on the paper side; a hole inside a cut-away part is just part of
+// the gap. Paper coordinates have y up; the picture has y down.
 
 import { useId, useRef, type PointerEvent as ReactPointerEvent } from "react";
 import {
@@ -11,7 +13,7 @@ import {
   chord,
   clip,
   creases,
-  intersect,
+  HOLE_R,
   lineNormal,
   reflect,
   shapes,
@@ -28,9 +30,10 @@ import styles from "./Pictures.module.css";
 
 const INK = "#0f172a";
 const PAPER = "#fffaf0";
+const CLEAR = "#dff1ff";
 const FLAP = "#dbe8ff";
 const CUT = "#d6343a";
-const GONE = "#8a8478";
+const TABLE = "#e3e8f0";
 
 /** Pointer handlers in paper coordinates (unsnapped), for drawing on the paper. */
 export interface PaperPad {
@@ -46,14 +49,23 @@ export type Mark = { cell: [number, number]; mine: boolean; right: boolean };
 interface PaperSvgProps {
   S: number;
   size?: number;
-  /** The paper as it lies now (default: the whole square, open). */
+  /** The open paper (default the S×S square): the dashed outline behind a folded shape. */
+  sheet?: Poly;
+  /** The paper as it lies now (default: the open paper). */
   shape?: Poly;
   /** Dashed outline of the whole sheet behind a folded shape. */
   outline?: boolean;
   grid?: boolean;
+  /** Hole centres (round holes of radius HOLE_R). */
   holes?: Pt[];
+  /** Holes as exact shapes (a hole trimmed by a partial fold). */
+  holeShapes?: Poly[];
   removed?: Poly[];
   cuts?: [Pt, Pt][];
+  /** Ink marks drawn on the paper (transparent-paper questions). */
+  inks?: Poly[];
+  /** Transparent paper: pale blue, the marks show through. */
+  clear?: boolean;
   /** The next fold: dashed line, the flap tinted, a curved arrow. */
   fold?: Fold;
   /** Old fold lines on opened paper. */
@@ -64,10 +76,11 @@ interface PaperSvgProps {
   links?: [Pt, Pt][];
   marks?: Mark[];
   onCell?: (i: number, j: number) => void;
-  /** Spots on a fold where a hole can be punched too: small dashed rings, tapped with `onSpot`. */
-  spots?: Pt[];
-  onSpot?: (p: Pt) => void;
   onVertex?: (v: number) => void;
+  /** Which corners `onVertex` offers (default all). */
+  vertices?: number[];
+  /** Where a punch will land: a dashed ring. */
+  aim?: Pt | null;
   /** A cut being drawn: its corners so far, and the segment under the finger. */
   draft?: Pt[];
   preview?: [Pt, Pt] | null;
@@ -81,21 +94,25 @@ interface PaperSvgProps {
 export function PaperSvg({
   S,
   size = 160,
+  sheet,
   shape,
   outline = false,
   grid = true,
   holes = [],
+  holeShapes = [],
   removed = [],
   cuts = [],
+  inks = [],
+  clear = false,
   fold,
   creases = [],
   mirror,
   links = [],
   marks = [],
   onCell,
-  spots = [],
-  onSpot,
   onVertex,
+  vertices,
+  aim,
   draft = [],
   preview,
   dots = [],
@@ -136,9 +153,13 @@ export function PaperSvg({
     },
     onPointerCancel: () => drawPad.cancel(),
   };
-  const paper = shape ?? square(S);
+  const open = sheet ?? square(S);
+  const paper = shape ?? open;
   const clipId = `${id}-paper`;
+  const maskId = `${id}-gaps`;
   const arrowId = `${id}-arrow`;
+  const hasGaps = holes.length > 0 || holeShapes.length > 0 || removed.length > 0;
+  const r = u * HOLE_R;
 
   let flap: Poly | null = null;
   let arrow: string | null = null;
@@ -166,6 +187,10 @@ export function PaperSvg({
       />
     );
 
+  // Every bounding x/y of the open paper, for the table under it.
+  const xs = open.map((p) => p[0]);
+  const ys = open.map((p) => p[1]);
+
   return (
     <svg
       ref={svgRef}
@@ -182,37 +207,58 @@ export function PaperSvg({
         <clipPath id={clipId}>
           <polygon points={pts(paper)} />
         </clipPath>
+        {/* White: paper shows. Black: a hole or a cut-away piece, so the paper is gone there. */}
+        <mask id={maskId} maskUnits="userSpaceOnUse" x={0} y={0} width={size} height={size}>
+          <polygon points={pts(paper)} fill="#fff" stroke="#fff" strokeWidth={4} strokeLinejoin="round" />
+          {removed.map((g, i) => (
+            <polygon key={`mr${i}`} points={pts(g)} fill="#000" />
+          ))}
+          {holeShapes.map((g, i) => (
+            <polygon key={`ms${i}`} points={pts(g)} fill="#000" />
+          ))}
+          {holes.map(([x, y], i) => (
+            <circle key={`mh${i}`} cx={X(x)} cy={Y(y)} r={r} fill="#000" />
+          ))}
+        </mask>
         <marker id={arrowId} viewBox="0 0 10 10" refX="8" refY="5" markerWidth="5" markerHeight="5" orient="auto-start-reverse">
           <path d="M0,0 L10,5 L0,10 z" fill={INK} />
         </marker>
       </defs>
 
-      {outline && <polygon points={pts(square(S))} fill="none" stroke="#bfb29b" strokeWidth={1.2} strokeDasharray="3 4" />}
+      {/* The table: seen through holes and cuts. */}
+      {hasGaps && <rect x={X(Math.min(...xs)) - 4} y={Y(Math.max(...ys)) - 4} width={(Math.max(...xs) - Math.min(...xs)) * u + 8} height={(Math.max(...ys) - Math.min(...ys)) * u + 8} rx={6} fill={TABLE} />}
 
-      <polygon points={pts(paper)} fill={PAPER} stroke="none" />
-      {flap && <polygon points={pts(flap)} fill={FLAP} stroke="none" />}
+      {outline && <polygon points={pts(open)} fill="none" stroke="#bfb29b" strokeWidth={1.2} strokeDasharray="3 4" />}
 
-      <g clipPath={`url(#${clipId})`}>
-        {grid &&
-          Array.from({ length: S - 1 }, (_, i) => (
-            <g key={`g${i}`} stroke="#ddd2bd" strokeWidth={1}>
-              <line x1={X(i + 1)} y1={Y(0)} x2={X(i + 1)} y2={Y(S)} />
-              <line x1={X(0)} y1={Y(i + 1)} x2={X(S)} y2={Y(i + 1)} />
-            </g>
+      <g mask={`url(#${maskId})`}>
+        <polygon points={pts(paper)} fill={clear ? CLEAR : PAPER} fillOpacity={clear ? 0.75 : 1} stroke="none" />
+        {flap && <polygon points={pts(flap)} fill={FLAP} stroke="none" />}
+        <g clipPath={`url(#${clipId})`}>
+          {grid &&
+            Array.from({ length: S - 1 }, (_, i) => (
+              <g key={`g${i}`} stroke={clear ? "#a9bdd6" : "#ddd2bd"} strokeWidth={1}>
+                <line x1={X(i + 1)} y1={Y(0)} x2={X(i + 1)} y2={Y(S)} />
+                <line x1={X(0)} y1={Y(i + 1)} x2={X(S)} y2={Y(i + 1)} />
+              </g>
+            ))}
+          {inks.map((m, i) => (
+            <polygon key={`k${i}`} points={pts(m)} fill={INK} />
           ))}
-        {removed.map((r, i) => {
-          const part = intersect(r, paper);
-          return part.length > 2 && <polygon key={`r${i}`} points={pts(part)} fill={GONE} stroke={INK} strokeWidth={1.4} strokeDasharray="4 3" />;
-        })}
-        {/* Clipped to the paper: a hole punched on a fold shows as a half circle at the folded edge. */}
-        {holes.map(([x, y], i) => (
-          <circle key={`h${i}`} cx={X(x)} cy={Y(y)} r={u * 0.27} fill={INK} />
+          {creases.map((c, i) => line(c, `c${i}`, false))}
+        </g>
+        {/* The rim of each gap: the stroke is masked too, so only its paper half shows. */}
+        {removed.map((g, i) => (
+          <polygon key={`rr${i}`} points={pts(g)} fill="none" stroke={INK} strokeWidth={3} strokeLinejoin="round" />
         ))}
+        {holeShapes.map((g, i) => (
+          <polygon key={`rs${i}`} points={pts(g)} fill="none" stroke={INK} strokeWidth={3.4} strokeLinejoin="round" />
+        ))}
+        {holes.map(([x, y], i) => (
+          <circle key={`rh${i}`} cx={X(x)} cy={Y(y)} r={r} fill="none" stroke={INK} strokeWidth={3.4} />
+        ))}
+        <polygon points={pts(paper)} fill="none" stroke={INK} strokeWidth={2} strokeLinejoin="round" />
       </g>
 
-      <polygon points={pts(paper)} fill="none" stroke={INK} strokeWidth={2} strokeLinejoin="round" />
-
-      {creases.map((c, i) => line(c, `c${i}`, false))}
       {mirror && line(chord(mirror, paper), "mirror", true)}
       {fold && line(chord(fold.line, paper), "fold", true)}
 
@@ -232,6 +278,13 @@ export function PaperSvg({
       {dots.map(([x, y]) => (
         <circle key={`d${x},${y}`} cx={X(x)} cy={Y(y)} r={1.6} fill="#9a8f7c" pointerEvents="none" />
       ))}
+      {aim && (
+        <g pointerEvents="none">
+          <circle cx={X(aim[0])} cy={Y(aim[1])} r={Math.max(8, r + 3)} fill="none" stroke="#4f46e5" strokeWidth={2.4} strokeDasharray="4 3" />
+          <line x1={X(aim[0]) - 5} y1={Y(aim[1])} x2={X(aim[0]) + 5} y2={Y(aim[1])} stroke="#4f46e5" strokeWidth={2} />
+          <line x1={X(aim[0])} y1={Y(aim[1]) - 5} x2={X(aim[0])} y2={Y(aim[1]) + 5} stroke="#4f46e5" strokeWidth={2} />
+        </g>
+      )}
       {draft.length > 0 && (
         <g pointerEvents="none">
           {/* A loop started inside must come back to its start: a dashed ring marks it. */}
@@ -285,39 +338,24 @@ export function PaperSvg({
           );
         })}
 
-      {onSpot &&
-        spots.map(([x, y], i) => (
-          <circle
-            key={`p${x},${y}`}
-            cx={X(x)}
-            cy={Y(y)}
-            r={Math.max(8, u * 0.32)}
-            fill="transparent"
-            stroke={INK}
-            strokeWidth={1.4}
-            strokeDasharray="3 2"
-            style={{ cursor: "pointer" }}
-            onClick={() => onSpot([x, y])}
-            aria-label={`جای ${fa(i + 1)} روی خط تا`}
-          />
-        ))}
-
       {onVertex &&
-        paper.map(([x, y], v) => (
-          <circle
-            key={`v${v}`}
-            cx={X(x)}
-            cy={Y(y)}
-            r={Math.max(9, u * 0.3)}
-            fill="#ffffff"
-            fillOpacity={0.85}
-            stroke={CUT}
-            strokeWidth={2}
-            style={{ cursor: "pointer" }}
-            onClick={() => onVertex(v)}
-            aria-label={`گوشه ${fa(v + 1)}`}
-          />
-        ))}
+        paper.map(([x, y], v) =>
+          vertices && !vertices.includes(v) ? null : (
+            <circle
+              key={`v${v}`}
+              cx={X(x)}
+              cy={Y(y)}
+              r={Math.max(9, u * 0.3)}
+              fill="#ffffff"
+              fillOpacity={0.85}
+              stroke={CUT}
+              strokeWidth={2}
+              style={{ cursor: "pointer" }}
+              onClick={() => onVertex(v)}
+              aria-label={`گوشه ${fa(v + 1)}`}
+            />
+          ),
+        )}
     </svg>
   );
 }

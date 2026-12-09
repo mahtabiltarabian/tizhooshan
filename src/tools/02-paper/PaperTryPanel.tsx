@@ -27,6 +27,7 @@ export const PAPER_TYPE_LABEL: Record<PaperQuestionType, string> = {
   pieces: "چند تکه؟",
   foldedShape: "شکل تاشده",
   order: "ترتیب تاها",
+  transparent: "کاغذ شفاف",
 };
 
 type Tone = "good" | "turned" | "bad";
@@ -39,16 +40,20 @@ export interface PaperDisplay {
   holes: Pt[];
   removed: Poly[];
   cutLines: [Pt, Pt][];
+  /** Ink marks on a transparent sheet. */
+  inks?: Poly[];
+  clear?: boolean;
 }
 
 /** Folded at first (and opened after answering), or flat at first (and folded after). */
-export const startsFolded = (t: PaperQuestionType) => t !== "foldedShape" && t !== "order";
+export const startsFolded = (t: PaperQuestionType) => t !== "foldedShape" && t !== "order" && t !== "transparent";
 
 export function paperDisplay(q: PaperQuestion): PaperDisplay {
   const base = { S: q.S, folds: q.folds, holes: [] as Pt[], removed: [] as Poly[], cutLines: [] as [Pt, Pt][] };
   if (q.type === "holes" || q.type === "holesChoice" || q.type === "order") return { ...base, holes: unfoldPoints(q.punches, q.folds) };
   if (q.type === "cutChoice") return { ...base, removed: unfoldPolys([q.cut], q.folds) };
   if (q.type === "pieces") return { ...base, cutLines: unfoldSegments([q.segment], q.folds) };
+  if (q.type === "transparent") return { ...base, inks: q.marks, clear: true };
   return base;
 }
 
@@ -68,6 +73,8 @@ export function paperPrompt(q: PaperQuestion, paper = false): string {
       return `${folded} و در امتداد خط قرمز (✂) بریده‌ایم. وقتی همه تکه‌ها را باز کنیم، چند تکه کاغذ داریم؟`;
     case "foldedShape":
       return `${folded}. در آخر، کاغذ تاشده چه شکلی است و کجای صفحه است؟`;
+    case "transparent":
+      return `این کاغذ شفاف است، مثل طلق؛ نقش‌ها از پشتش هم دیده می‌شوند. ${q.folds.length === 1 ? "آن را یک بار تا می‌کنیم" : `آن را ${fa(q.folds.length)} بار، به ترتیب، تا می‌کنیم`}. از بالا که نگاه کنیم، کدام شکل را می‌بینیم؟`;
     case "order":
       if (q.folds.length === 1)
         return paper
@@ -125,6 +132,14 @@ function choiceFeedback(q: PaperQuestion, picked: number): { tone: Tone; text: s
       const why = `کاغذ تاشده ${fa(layers(k))} لایه دارد، پس باز که کنیم ${fa(layers(k))} خط برش داریم و کاغذ ${fa(n)} تکه می‌شود.`;
       if (right) return { tone: "good", text: `درست است! ${why}` };
       if (q.options[picked] === layers(k) && n !== layers(k)) return { tone: "turned", text: `نزدیک بود! این تعداد لایه‌هاست، نه تکه‌ها؛ بعضی تکه‌ها در خط تا به هم وصل‌اند. ${why}` };
+      return { tone: "bad", text: `نه. ${why}` };
+    }
+    case "transparent": {
+      const why = "نقش‌هایی که روی تکه تاشده‌اند، برمی‌گردند و مثل آینه قرینه می‌شوند. نقش‌های بقیه کاغذ سر جایشان می‌مانند. کاغذ شفاف است، پس همه نقش‌ها دیده می‌شوند.";
+      if (right) return { tone: "good", text: `درست است! ${why}` };
+      if (mistake === "notMirrored") return { tone: "turned", text: `نزدیک بود! نقش را فقط جابه‌جا کردی، ولی وقتی کاغذ برمی‌گردد، نقش هم برمی‌گردد (قرینه می‌شود). ${why}` };
+      if (mistake === "missingLayer") return { tone: "turned", text: `نزدیک بود! نقش‌های تکه تاشده را جا انداختی. کاغذ شفاف است و آن‌ها هم دیده می‌شوند. ${why}` };
+      if (mistake === "flipWrong") return { tone: "bad", text: `نه. نقشی که روی تکه ثابت است، برنمی‌گردد. ${why}` };
       return { tone: "bad", text: `نه. ${why}` };
     }
     case "foldedShape":
@@ -199,7 +214,7 @@ export function PaperTryPanel(p: Props) {
   const mark = (i: number): Tone | null => {
     if (picked === null || q.type === "holes" || q.type === "order" || exam) return null;
     if (i === q.answer) return "good";
-    if (i === picked) return q.mistakes[i] === "missingFold" || q.mistakes[i] === "wrongAxis" || q.mistakes[i] === "otherSide" ? "turned" : "bad";
+    if (i === picked) return q.mistakes[i] === "missingFold" || q.mistakes[i] === "wrongAxis" || q.mistakes[i] === "otherSide" || q.mistakes[i] === "notMirrored" || q.mistakes[i] === "missingLayer" ? "turned" : "bad";
     return null;
   };
 
@@ -225,6 +240,16 @@ export function PaperTryPanel(p: Props) {
     folded = <PaperSvg S={q.S} size={124} shape={final} outline holes={q.punches} label="کاغذ تاشده با سوراخ" />;
   if (q.type === "cutChoice") folded = <PaperSvg S={q.S} size={124} shape={final} outline removed={[q.cut]} label="کاغذ تاشده با برش" />;
   if (q.type === "pieces") folded = <PaperSvg S={q.S} size={124} shape={final} outline cuts={[q.segment]} label="کاغذ تاشده و خط برش" />;
+  if (q.type === "transparent") folded = <PaperSvg S={q.S} size={150} inks={q.marks} clear label="کاغذ شفاف باز، با نقش‌ها" />;
+
+  const figure = folded && (
+        <div className={styles.viewRow}>
+          <figure>
+            {folded}
+            <figcaption>{q.type === "pieces" ? "بعد از همه تاها: برش" : q.type === "cutChoice" ? "بعد از همه تاها: برش گوشه" : q.type === "transparent" ? "کاغذ شفاف، پیش از تا" : "بعد از همه تاها: سوراخ"}</figcaption>
+          </figure>
+        </div>
+      );
 
   const marks: Mark[] = useMemo(() => {
     if (q.type !== "holes") return [];
@@ -254,15 +279,9 @@ export function PaperTryPanel(p: Props) {
 
       <p className={styles.prompt}>{paperPrompt(q)}</p>
 
+      {q.type === "transparent" && figure}
       {q.type !== "order" && steps}
-      {folded && (
-        <div className={styles.viewRow}>
-          <figure>
-            {folded}
-            <figcaption>{q.type === "pieces" ? "بعد از همه تاها: برش" : q.type === "cutChoice" ? "بعد از همه تاها: برش گوشه" : "بعد از همه تاها: سوراخ"}</figcaption>
-          </figure>
-        </div>
-      )}
+      {q.type !== "transparent" && figure}
 
       {/* Tap the holes on the open paper */}
       {q.type === "holes" && (
@@ -307,6 +326,12 @@ export function PaperTryPanel(p: Props) {
       {q.type === "cutChoice" && (
         <ul className={styles.options}>
           {q.options.map((polys, i) => option(i, <PaperSvg S={q.S} size={112} removed={polys} grid={false} />))}
+        </ul>
+      )}
+
+      {q.type === "transparent" && (
+        <ul className={styles.options}>
+          {q.options.map((inks, i) => option(i, <PaperSvg S={q.S} size={112} shape={final} outline inks={inks} clear />))}
         </ul>
       )}
 

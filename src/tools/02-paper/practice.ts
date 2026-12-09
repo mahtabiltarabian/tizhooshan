@@ -14,6 +14,7 @@ export const PAPER_PRACTICE: PracticeInfo = {
     { key: "pieces", label: "چند تکه؟" },
     { key: "foldedShape", label: "شکل تاشده" },
     { key: "order", label: "ترتیب تاها" },
+    { key: "transparent", label: "کاغذ شفاف" },
   ],
   levels: [1, 2, 3],
   tags: {
@@ -31,6 +32,9 @@ export const PAPER_PRACTICE: PracticeInfo = {
     orderPunch: "سوراخ کردن را پیش از تا کردن می‌گذارد",
     orderStart: "از کاغذ کامل شروع نمی‌کند",
     orderMixed: "ترتیب تاها را به هم می‌ریزد",
+    notMirrored: "نقش کاغذ شفاف را بدون قرینه کردن جابه‌جا می‌کند",
+    missingLayer: "نقش‌های لایه تاشده کاغذ شفاف را جا می‌اندازد",
+    flipWrong: "نقش‌هایی را که تا نشده‌اند هم برمی‌گرداند",
     other: "جواب دیگری داد",
   },
 };
