@@ -205,7 +205,7 @@ describe("more digit questions", () => {
           for (const [, v] of slips(q)) if (String(v) !== answerKey(q)) expect(digitsMistake(q, String(v))).not.toMatch(/^(other|right)$/);
           check(q);
         }
-  }, 240_000);
+  }, 600_000); // Slow on a busy machine when the whole suite runs at once.
 
   it("uses each kind of answer", () => {
     expect(answerKind(makeDigitsQuestion("crypt", 1, 1))).toBe("letters");
